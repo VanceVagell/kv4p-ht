@@ -482,7 +482,7 @@ public class SettingsActivity extends AppCompatActivity {
         List<String> actions = List.of(
             getString(R.string.physical_button_ptt),
             getString(R.string.physical_button_open_sq),
-            getString(R.string.physical_button_becon));
+            getString(R.string.physical_button_beacon));
         setDropdownOptions(R.id.physicalButton1Action, actions);
         setDropdownOptions(R.id.physicalButton2Action, actions);
     }
@@ -492,7 +492,7 @@ public class SettingsActivity extends AppCompatActivity {
         if (PhysicalButtonSetting.OPEN_SQ.equals(action)) {
             label = R.string.physical_button_open_sq;
         } else if (PhysicalButtonSetting.BEACON.equals(action)) {
-            label = R.string.physical_button_becon;
+            label = R.string.physical_button_beacon;
         }
         this.<AutoCompleteTextView>findViewById(id).setText(
             getString(label), false);
