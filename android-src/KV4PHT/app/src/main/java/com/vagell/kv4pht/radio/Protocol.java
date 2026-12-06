@@ -31,6 +31,8 @@ public final class Protocol {
     static final int DEVICE_IDENTITY_HEADER_LEN = 5;
     static final int DEVICE_IDENTITY_MAX_NAME_LEN = 24;
     static final int FEATURE_HAS_DEVICE_IDENTITY = 1 << 4;
+    static final int FEATURE_HAS_NVS_STATUS = 1 << 5;
+    static final int FEATURE_NVS_MISSING = 1 << 6;
 
     // KV4P KISS transport. Standard KISS DATA frames carry AX.25 packets.
     // kv4p-specific commands are carried in KISS SETHARDWARE vendor frames:
@@ -291,6 +293,8 @@ public final class Protocol {
         private final boolean hasPhysPtt;
         private final boolean hasFreeDv2400b;
         private final boolean hasDeviceIdentity;
+        private final boolean hasNvsStatus;
+        private final boolean nvsMissing;
         public static Optional<FirmwareVersion> from(final ByteBuffer buffer, int offset, Integer len) {
             return Optional.ofNullable(buffer)
                 .filter(b -> len != null && len == BYTE_LEN && offset >= 0 && b.limit() >= offset + len)
@@ -308,6 +312,8 @@ public final class Protocol {
                         .hasPhysPtt((features & 0x02) != 0)
                         .hasFreeDv2400b((features & 0x08) != 0)
                         .hasDeviceIdentity((features & FEATURE_HAS_DEVICE_IDENTITY) != 0)
+                        .hasNvsStatus((features & FEATURE_HAS_NVS_STATUS) != 0)
+                        .nvsMissing((features & FEATURE_NVS_MISSING) != 0)
                         .build();
                 });
         }

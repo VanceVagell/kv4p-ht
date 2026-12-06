@@ -25,7 +25,6 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
 import android.bluetooth.BluetoothAdapter;
-import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothManager;
 import android.bluetooth.BluetoothProfile;
 import android.content.BroadcastReceiver;
@@ -245,6 +244,7 @@ public class RadioAudioService extends Service {
     private final Set<String> suppressedBleAddresses = new HashSet<>();
     private final Map<String, Long> suppressedBleLastSeen = new HashMap<>();
     private final Map<String, FirmwareStatus> firmwareStatusByDevice = new HashMap<>();
+    private final Map<String, NvsStatus> nvsStatusByDevice = new HashMap<>();
     private final Map<String, Protocol.DeviceIdentity> deviceIdentityByDeviceId = new HashMap<>();
     private volatile List<PairedRadio> pairedRadios = Collections.emptyList();
     private PairedRadioStore pairedRadioStore;
@@ -257,7 +257,8 @@ public class RadioAudioService extends Service {
     private String lastReconcileLogSummary;
 
     // === APRS State ===
-    private String aprsBeaconFrequency = CURRENT_FREQUENCY;
+    private String aprsVhfBeaconFrequency = CURRENT_FREQUENCY;
+    private String aprsUhfBeaconFrequency = CURRENT_FREQUENCY;
     // Confined to the ordered APRS worker while submitting one app-scheduled beacon.
     private Float aprsBeaconTxOverrideMhz;
     @Getter
@@ -333,10 +334,11 @@ public class RadioAudioService extends Service {
         default void startingAprsBeacon(String frequencyStr) {}
         default void scannedToMemory(int memoryId) {}
         default void tunedToFreq(String frequencyStr) {}
-        default void outdatedFirmware(int firmwareVer) {}
+        default void incorrectFirmware(int firmwareVer) {}
         default void initialDeviceStateReceived() {}
         default void radioConfigChanged() {}
         default void missingFirmware() {}
+        default void nvsConfigMissing() {}
         default void txStarted() {}
         default void txEnded() {}
         default void moduleStateChanged(boolean txActive, boolean squelched) {}
@@ -379,8 +381,23 @@ public class RadioAudioService extends Service {
         handler.post(() -> aprsBeaconSchedule.setEnabled(enabled));
     }
 
-    public void setAprsBeaconFrequency(String frequency) {
-        this.aprsBeaconFrequency = frequency;
+    public void setAprsVhfBeaconFrequency(String frequency) {
+        this.aprsVhfBeaconFrequency = frequency != null ? frequency : CURRENT_FREQUENCY;
+    }
+
+    public void setAprsUhfBeaconFrequency(String frequency) {
+        this.aprsUhfBeaconFrequency = frequency != null ? frequency : CURRENT_FREQUENCY;
+    }
+
+    private String selectedAprsBeaconFrequency() {
+        switch (getRadioType()) {
+            case VHF:
+                return aprsVhfBeaconFrequency;
+            case UHF:
+                return aprsUhfBeaconFrequency;
+            default:
+                return CURRENT_FREQUENCY;
+        }
     }
 
     public void setDigipeatPackets(boolean enabled) {
@@ -674,6 +691,9 @@ public class RadioAudioService extends Service {
      */
     public void start() {
         usbManager = (UsbManager) getSystemService(Context.USB_SERVICE);
+        // A freshly bound UI needs its own missing-radio notification even if the service
+        // already notified a previous activity instance (for example, after a rotation).
+        radioMissingNotified = false;
         if (bleScanner == null) {
             bleScanner = new BleRadioScanner(this, handler, new BleRadioScanner.Listener() {
                 @Override
@@ -936,10 +956,26 @@ public class RadioAudioService extends Service {
     }
 
     public boolean canTransmitPositionBeacon() {
-        if (CURRENT_FREQUENCY.equals(aprsBeaconFrequency)) {
+        RadioModuleType radioType = getRadioType();
+        if (radioType != RadioModuleType.VHF && radioType != RadioModuleType.UHF) {
+            return false;
+        }
+
+        String beaconFrequency = selectedAprsBeaconFrequency();
+        if (CURRENT_FREQUENCY.equals(beaconFrequency)) {
             return canTransmitOnFrequency(radioModule.getDesiredTxFrequency());
         }
-        return canTransmitOnFrequency(Float.parseFloat(makeSafeHamFreq(aprsBeaconFrequency)));
+
+        final float frequency;
+        try {
+            frequency = Float.parseFloat(beaconFrequency.trim());
+        } catch (NumberFormatException e) {
+            return false;
+        }
+        if (frequency < getMinRadioFreq() || frequency > getMaxRadioFreq()) {
+            return false;
+        }
+        return canTransmitOnFrequency(frequency);
     }
 
     public void tuneToFreq(String frequencyStr) {
@@ -1789,6 +1825,7 @@ public class RadioAudioService extends Service {
         handler.post(() -> {
             pairedRadios = Collections.unmodifiableList(withoutPairedRadio(pairedRadios, address));
             firmwareStatusByDevice.remove(address);
+            nvsStatusByDevice.remove(address);
             persistPairedRadios();
             if (isActiveBle(address)) {
                 radioMissing();
@@ -1913,6 +1950,12 @@ public class RadioAudioService extends Service {
             lastReconcileLogSummary = summary;
         }
         applyConnectionDecision(decision);
+        // With no USB radio and no active connection, tell the UI the radio is missing so it can
+        // prompt the user to plug it in. This also covers the initial app launch case.
+        if (input.activeDevice == null && !input.connecting
+                && (input.usbDevices == null || input.usbDevices.isEmpty())) {
+            notifyRadioMissing();
+        }
         scheduleConnectionStatePublish();
     }
 
@@ -2018,6 +2061,7 @@ public class RadioAudioService extends Service {
             bleScanner.stop();
         }
         firmwareStatusByDevice.put(deviceId, FirmwareStatus.UNKNOWN);
+        nvsStatusByDevice.put(deviceId, NvsStatus.UNKNOWN);
         UsbDeviceConnection connection = usbManager != null ? usbManager.openDevice(device) : null;
         if (connection == null) {
             failConnection("Could not open USB radio");
@@ -2069,6 +2113,7 @@ public class RadioAudioService extends Service {
         connectingLink = RadioLinkType.BLE;
         bleScanner.stop();
         firmwareStatusByDevice.put(address, FirmwareStatus.UNKNOWN);
+        nvsStatusByDevice.put(address, NvsStatus.UNKNOWN);
         RadioTransport transport = new BleKissRadioTransport(this, handler,
                 entry.getDevice(), address, entry.getName());
         activeTransport.set(transport);
@@ -2468,6 +2513,7 @@ public class RadioAudioService extends Service {
                 connectingLink = RadioLinkType.NONE;
                 lastConnectionError = null;
                 firmwareStatusByDevice.put(transport.getDeviceId(), FirmwareStatus.UNKNOWN);
+                nvsStatusByDevice.put(transport.getDeviceId(), NvsStatus.UNKNOWN);
                 deviceIdentityByDeviceId.remove(transport.getDeviceId());
                 callbacks.hideSnackBar();
                 hostToEsp32 = new Protocol.Sender(transport::writeAsync);
@@ -2569,7 +2615,7 @@ public class RadioAudioService extends Service {
         if (!hello.isPresent()) {
             Log.e(TAG, handshakeLog(handshakeId, "HELLO missing valid Hello payload; firmware upgrade required"));
             markActiveFirmwareStatus(FirmwareStatus.OUTDATED);
-            callbacks.outdatedFirmware(0);
+            callbacks.incorrectFirmware(0);
             setMode(RadioMode.BAD_FIRMWARE);
             return;
         }
@@ -2577,9 +2623,12 @@ public class RadioAudioService extends Service {
         Protocol.Hello helloPayload = hello.get();
         Protocol.FirmwareVersion version = helloPayload.getVersion();
         Log.d(TAG, handshakeLog(handshakeId, "hello=" + helloPayload));
-        if (version.getVer() < FirmwareUtils.PACKAGED_FIRMWARE_VER) {
+
+        // Our firmware is not backwards or forwards compatible, so ensure radio has
+        // the exact required firmware version for this app version.
+        if (version.getVer() != FirmwareUtils.PACKAGED_FIRMWARE_VER) {
             markActiveFirmwareStatus(FirmwareStatus.OUTDATED);
-            callbacks.outdatedFirmware(version.getVer());
+            callbacks.incorrectFirmware(version.getVer());
             setMode(RadioMode.BAD_FIRMWARE);
             return;
         }
@@ -2601,6 +2650,7 @@ public class RadioAudioService extends Service {
         // Turn off scanning if it was on (e.g. if radio was unplugged briefly and reconnected)
         setScanning(false);
         radioConnected();
+        updateNvsStatus(version);
     }
 
     private String handshakeLog(int handshakeId, String message) {
@@ -2703,6 +2753,30 @@ public class RadioAudioService extends Service {
             return;
         }
         firmwareStatusByDevice.put(transport.getDeviceId(), status);
+        scheduleConnectionStatePublish();
+    }
+
+    private void updateNvsStatus(Protocol.FirmwareVersion version) {
+        NvsStatus status = nvsStatusFromVersion(version);
+        markActiveNvsStatus(status);
+        if (status == NvsStatus.MISSING) {
+            callbacks.nvsConfigMissing();
+        }
+    }
+
+    static NvsStatus nvsStatusFromVersion(Protocol.FirmwareVersion version) {
+        if (version == null || !version.isHasNvsStatus()) {
+            return NvsStatus.UNKNOWN;
+        }
+        return version.isNvsMissing() ? NvsStatus.MISSING : NvsStatus.OK;
+    }
+
+    private void markActiveNvsStatus(NvsStatus status) {
+        RadioTransport transport = activeTransport.get();
+        if (transport == null) {
+            return;
+        }
+        nvsStatusByDevice.put(transport.getDeviceId(), status);
         scheduleConnectionStatePublish();
     }
 
@@ -2974,6 +3048,25 @@ public class RadioAudioService extends Service {
         return transport != null
             && transport.isReady()
             && transport.supportsFirmwareFlashing();
+    }
+
+    public FirmwareStatus getFirmwareStatus() {
+        RadioTransport transport = activeTransport.get();
+        return transport == null
+                ? FirmwareStatus.UNKNOWN
+                : firmwareStatus(transport.getDeviceId());
+    }
+
+    public NvsStatus getNvsStatus() {
+        RadioTransport transport = activeTransport.get();
+        if (transport == null) {
+            return NvsStatus.UNKNOWN;
+        }
+        return nvsStatusByDevice.getOrDefault(transport.getDeviceId(), NvsStatus.UNKNOWN);
+    }
+
+    public boolean shouldFlashNvsConfig() {
+        return getFirmwareStatus() != FirmwareStatus.OK || getNvsStatus() != NvsStatus.OK;
     }
 
     public UsbSerialPort getSerialPort() {
@@ -3262,6 +3355,10 @@ public class RadioAudioService extends Service {
             Log.d(TAG, "Skipping position beacon: mode does not allow this beacon frequency.");
             return;
         }
+        if (!canTransmitPositionBeacon()) {
+            Log.d(TAG, "Skipping position beacon: beacon frequency is not permitted for TX.");
+            return;
+        }
 
         if (GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(getBaseContext()) != ConnectionResult.SUCCESS) {
             Log.d(TAG, "Can't get GPS position: missing Google Play Services.");
@@ -3286,7 +3383,8 @@ public class RadioAudioService extends Service {
             Log.d(TAG, "Skipping position beacon: beacon frequency is not permitted for TX.");
             return;
         }
-        if (CURRENT_FREQUENCY.equals(aprsBeaconFrequency)) {
+        String beaconFrequencySetting = selectedAprsBeaconFrequency();
+        if (CURRENT_FREQUENCY.equals(beaconFrequencySetting)) {
             callbacks.startingAprsBeacon(activeFrequencyStr);
             sendPositionBeaconOnActiveChannel(latitude, longitude, activeFrequencyStr);
             return;
@@ -3294,13 +3392,13 @@ public class RadioAudioService extends Service {
 
         final float beaconFrequency;
         try {
-            beaconFrequency = Float.parseFloat(makeSafeHamFreq(aprsBeaconFrequency));
+            beaconFrequency = Float.parseFloat(beaconFrequencySetting.trim());
         } catch (NumberFormatException e) {
-            Log.w(TAG, "Skipping position beacon: invalid beacon frequency " + aprsBeaconFrequency, e);
+            Log.w(TAG, "Skipping position beacon: invalid beacon frequency " + beaconFrequencySetting, e);
             return;
         }
-        callbacks.startingAprsBeacon(aprsBeaconFrequency);
-        sendPositionBeaconOnSideChannel(latitude, longitude, beaconFrequency, aprsBeaconFrequency);
+        callbacks.startingAprsBeacon(beaconFrequencySetting);
+        sendPositionBeaconOnSideChannel(latitude, longitude, beaconFrequency, beaconFrequencySetting);
     }
 
     private void sendPositionBeaconOnActiveChannel(final double latitude, final double longitude,

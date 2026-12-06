@@ -36,7 +36,7 @@ You should first reach out to any merchant you bought it from explaining your is
 
 This NVS tracks not just VHF/UHF but which features are on the board, such as the presence or absense of a physical PTT button, and so we can add new things in the future without the Android app getting really complicated.
 
-You can find and install the appropriate NVS for your device at the bottom of this page, just plug your kv4p HT into your computer and use the [web flasher](https://kv4p.com/firmware.html).
+The Android app now detects when a radio needs its NVS configuration and can flash it together with the firmware. Plug your kv4p HT into your phone via USB, open the app, and follow the prompt. If you prefer to use a computer, you can also install the appropriate NVS from the [web flasher](https://kv4p.com/firmware.html).
 # Q: The kv4p HT app can't find my radio, and I also use the RepeaterBook app, what's wrong?
 **A:** The RepeaterBook app tries to access the kv4p HT radio's serial connection to your phone, and this prevents the kv4p HT app from making a connection. You might see a dialog like the attached image, when this happens. If you see this dialog, select "Cancel", which may be enough to get your kv4p HT radio to connect properly.
 

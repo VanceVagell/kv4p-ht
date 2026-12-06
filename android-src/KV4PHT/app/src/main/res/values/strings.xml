@@ -26,7 +26,7 @@
     <string name="none_display2">None</string>
     <string name="save_display">Save</string>
     <string name="skip_during_scan_display">Skip during scan</string>
-    <string name="firmware_update_display">Firmware update</string>
+    <string name="firmware_update_display">Flash radio</string>
     <string name="connecting_to_bootloader_display">Connecting to bootloader...</string>
     <string name="cancel_display1">Cancel</string>
     <string name="firmware_update_01">Photo of the bottom of the kv4p HT PCB, showing the reset button on the left, and the boot button on the right.</string>
@@ -64,10 +64,10 @@
     <string name="advanced">Advanced</string>
     <string name="versions">Versions</string>
     <string name="bandwidth">Bandwidth</string>
-    <string name="min_2m_tx_frequency">Min 2m TX frequency</string>
-    <string name="max_2m_tx_frequency">Max 2m TX frequency</string>
-    <string name="min_70cm_tx_frequency">Min 70cm TX frequency</string>
-    <string name="max_70cm_tx_frequency">Max 70cm TX frequency</string>
+    <string name="min_2m_tx_frequency">Min VHF TX frequency</string>
+    <string name="max_2m_tx_frequency">Max VHF TX frequency</string>
+    <string name="min_70cm_tx_frequency">Min UHF TX frequency</string>
+    <string name="max_70cm_tx_frequency">Max UHF TX frequency</string>
     <string name="mic_gain_boost">Mic gain boost</string>
     <string name="repeaterbook_api_key">RepeaterBook API key</string>
     <string name="repeaterbook_api_key_hint">Paste or enter key</string>
@@ -85,7 +85,7 @@
     <string name="handshake_message">Looking for kv4p HT radio...</string>
     <string name="module_not_found_message">Radio module not responding to ESP32, check PCB solder joints</string>
     <string name="no_firmware_installed">No firmware installed</string>
-    <string name="new_firmware_available">New firmware available</string>
+    <string name="new_firmware_available">Radio update required</string>
     <string name="set_your_callsign_to_beacon_your_position">Set your callsign to beacon your position</string>
     <string name="scan">SCAN</string>
     <string name="stop_scan">STOP SCAN</string>
@@ -101,7 +101,8 @@
     <string name="position_beacon_message_2">" position on active frequency"</string>
     <string name="settings">Settings</string>
     <string name="beacon_my_position">Beacon my position</string>
-    <string name="beacon_to_frequency">Beacon to frequency</string>
+    <string name="vhf_beacon_frequency">VHF beacon frequency</string>
+    <string name="uhf_beacon_frequency">UHF beacon frequency</string>
     <string name="beaconing_aprs_on">Beaconing APRS on %1$s...</string>
     <string name="current">Current</string>
     <string name="freq_144_3900" translatable="false">144.3900</string>
@@ -111,6 +112,10 @@
     <string name="freq_144_8000" translatable="false">144.8000</string>
     <string name="freq_145_1750" translatable="false">145.1750</string>
     <string name="freq_145_8250" translatable="false">145.8250</string>
+    <string name="freq_432_5000" translatable="false">432.5000</string>
+    <string name="freq_432_5750" translatable="false">432.5750</string>
+    <string name="freq_433_8000" translatable="false">433.8000</string>
+    <string name="freq_439_1000" translatable="false">439.1000</string>
     <string name="aprs_my_position_icon">My position icon</string>
     <string name="aprs_message_filter">Message filter</string>
     <string name="aprs_show_all">Show all</string>
@@ -148,7 +153,7 @@
     <string name="module_state_squelched">SQL</string>
     <string name="module_state_tx">TX</string>
     <string name="find_repeaters_menu_item">Find nearby repeaters</string>
-    <string name="flash_firmware_menu_item">Flash firmware</string>
+    <string name="flash_firmware_menu_item">Flash radio</string>
     <string name="find_repeaters_title">Find nearby repeaters</string>
     <string name="find_repeaters_instructions">Sign in to RepeaterBook, or create an account if you don\'t have one. kv4p HT will create and save an API token for your account automatically. Your token is stored only on this device.</string>
     <string name="find_repeaters_creating_token">Creating your RepeaterBook API token…</string>
@@ -192,10 +197,10 @@
         <item>FreeDV 2400B</item>
     </string-array>
     <string name="mhz">MHz</string>
-    <string name="flash_firmware_title">Flash firmware?</string>
+    <string name="flash_firmware_title">Flash radio?</string>
     <string name="flash_firmware_message">This will replace the firmware on your kv4p HT.</string>
     <string name="flash_firmware_button">Flash</string>
-    <string name="firmware_flash_requires_usb">Connect the radio by USB to flash firmware</string>
+    <string name="firmware_flash_requires_usb">Connect the radio by USB to flash it</string>
     <string name="aprs_message_not_accepted">APRS message was not accepted for transmission.</string>
     <string name="connect_radio">Connect radio</string>
     <string name="connect_radio_description">You can plug a kv4p HT radio into your phone via USB, or plug it into a power bank or charger to pair it via Bluetooth.</string>
@@ -207,8 +212,8 @@
     <string name="connect_radio_connect">Connect</string>
     <string name="connect_radio_plugged_in">Plugged in</string>
     <string name="connect_radio_connecting">Connecting…</string>
-    <string name="connect_radio_old_firmware">Old firmware</string>
-    <string name="connect_radio_old_firmware_message">Update the firmware by plugging it into your phone via USB, or on the web at kv4p.com/firmware.html.</string>
+    <string name="connect_radio_old_firmware">Update required</string>
+    <string name="connect_radio_old_firmware_message">Flash your radio by plugging it into your phone via USB, or on the web at kv4p.com/firmware.html.</string>
     <string name="connect_radio_more_options">More options</string>
     <string name="connect_radio_bt_off">Bluetooth is off</string>
     <string name="physical_button_1">Button 1</string>
@@ -216,4 +221,30 @@
     <string name="physical_button_ptt">PTT</string>
     <string name="physical_button_open_sq">Open SQ</string>
     <string name="physical_button_beacon">Beacon</string>
+
+    <!-- Firmware and NVS configuration flashing -->
+    <string name="update_now_action">Flash now</string>
+    <string name="nvs_missing_snackbar">Radio configuration (NVS) missing</string>
+    <string name="nvs_setup_action">Flash</string>
+    <string name="nvs_missing_usb_required">Connect your radio by USB to flash its configuration (NVS).</string>
+    <string name="nvs_setup_description_missing">This radio is missing its configuration (NVS). Choose your PCB version and band so the configuration and firmware can be flashed.</string>
+    <string name="nvs_setup_description_outdated">This radio has incompatible firmware. Choose your PCB version and band so the configuration and firmware can be flashed.</string>
+    <string name="pcb_version_label">PCB version</string>
+    <string name="pcb_version_hint">Select PCB version...</string>
+    <string name="pcb_version_v1x">Version 1.x</string>
+    <string name="pcb_version_v2abc">Version 2.0a, 2.0b, or 2.0c</string>
+    <string name="pcb_version_v2de">Version 2.0d, 2.0e, or 2.1x</string>
+    <string name="band_label">Band</string>
+    <string name="band_hint">Select VHF or UHF...</string>
+    <string name="band_vhf_option">VHF (2m band)</string>
+    <string name="band_uhf_option">UHF (70cm band)</string>
+     <string name="flash_firmware_and_nvs_button">Flash</string>
+    <string name="flash_firmware_and_nvs_title">Flash now?</string>
+    <string name="flash_firmware_and_nvs_message">This will replace the firmware and configuration on your kv4p HT. Make sure the selected PCB version and band match your radio.</string>
+    <string name="flash_firmware_and_nvs_confirm_button">Flash</string>
+    <string name="flashing_firmware_percent">Flashing %1$d%%</string>
+    <string name="updating_radio_percent">Flashing %1$d%%</string>
+    <string name="firmware_flash_failed">Failed to update radio. If it keeps failing, use the web flasher at kv4p.com/firmware.html.</string>
+    <string name="successfully_updated_firmware_and_nvs">Successfully updated firmware and radio configuration</string>
+    <string name="flash_firmware_and_nvs_menu_message">This will replace the firmware and configuration on your kv4p HT. You\'ll choose your PCB version and band next.</string>
 </resources>

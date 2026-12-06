@@ -495,7 +495,7 @@ public class ProtocolKissTest {
         versionPayload.put((byte) 1);
         versionPayload.putFloat(400.0f);
         versionPayload.putFloat(480.0f);
-        versionPayload.put((byte) 0x1B);
+        versionPayload.put((byte) 0x7B);
 
         java.util.Optional<Protocol.FirmwareVersion> parsed = Protocol.FirmwareVersion.from(versionPayload, 0, versionPayload.array().length);
 
@@ -509,6 +509,33 @@ public class ProtocolKissTest {
         assertTrue(parsed.get().isHasPhysPtt());
         assertTrue(parsed.get().isHasFreeDv2400b());
         assertTrue(parsed.get().isHasDeviceIdentity());
+        assertTrue(parsed.get().isHasNvsStatus());
+        assertTrue(parsed.get().isNvsMissing());
+    }
+
+    @Test
+    public void firmwareVersionParsesNvsPresentAndLegacyFeatureBytes() {
+        java.nio.ByteBuffer versionPayload = java.nio.ByteBuffer.allocate(17).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        versionPayload.putShort((short) 17);
+        versionPayload.put((byte) 'f');
+        versionPayload.putInt(2048);
+        versionPayload.put((byte) 1);
+        versionPayload.putFloat(400.0f);
+        versionPayload.putFloat(480.0f);
+        versionPayload.put((byte) (Protocol.FEATURE_HAS_NVS_STATUS));
+
+        java.util.Optional<Protocol.FirmwareVersion> parsed =
+                Protocol.FirmwareVersion.from(versionPayload, 0, versionPayload.array().length);
+        assertTrue(parsed.isPresent());
+        assertTrue(parsed.get().isHasNvsStatus());
+        assertFalse(parsed.get().isNvsMissing());
+
+        versionPayload.put(16, (byte) 0);
+        java.util.Optional<Protocol.FirmwareVersion> legacy =
+                Protocol.FirmwareVersion.from(versionPayload, 0, versionPayload.array().length);
+        assertTrue(legacy.isPresent());
+        assertFalse(legacy.get().isHasNvsStatus());
+        assertFalse(legacy.get().isNvsMissing());
     }
 
     @Test

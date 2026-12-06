@@ -64,6 +64,17 @@ public class RadioAudioServiceTest {
         selectBand(Protocol.RfModuleType.RF_SA818_VHF, 134f, 174f);
     }
 
+    @Test public void nvsStatusComesFromHelloFeatureBits() {
+        assertEquals(NvsStatus.UNKNOWN, RadioAudioService.nvsStatusFromVersion(
+                Protocol.FirmwareVersion.builder().build()));
+        assertEquals(NvsStatus.UNKNOWN, RadioAudioService.nvsStatusFromVersion(
+                Protocol.FirmwareVersion.builder().hasNvsStatus(false).nvsMissing(true).build()));
+        assertEquals(NvsStatus.OK, RadioAudioService.nvsStatusFromVersion(
+                Protocol.FirmwareVersion.builder().hasNvsStatus(true).nvsMissing(false).build()));
+        assertEquals(NvsStatus.MISSING, RadioAudioService.nvsStatusFromVersion(
+                Protocol.FirmwareVersion.builder().hasNvsStatus(true).nvsMissing(true).build()));
+    }
+
     @Test public void bindingRestoresFrequencyAndSquelchAndReturnsService() {
         Intent intent = new Intent().putExtra("callsign", "VK3TEST")
             .putExtra("squelch", 4).putExtra("activeMemoryId", -1)
@@ -226,13 +237,61 @@ public class RadioAudioServiceTest {
         service.setMode(RadioMode.RX);
         service.tuneToFreq("150.0000");
         assertFalse(service.canTransmitPositionBeacon());
-        service.setAprsBeaconFrequency("146.5200");
+        service.setAprsVhfBeaconFrequency("146.5200");
         assertTrue(service.canTransmitPositionBeacon());
-        service.setAprsBeaconFrequency("150.0000");
+        service.setAprsVhfBeaconFrequency("150.0000");
         assertFalse(service.canTransmitPositionBeacon());
         service.tuneToFreq("146.5200");
-        service.setAprsBeaconFrequency("Current");
+        service.setAprsVhfBeaconFrequency("Current");
         assertTrue(service.canTransmitPositionBeacon());
+    }
+
+    @Test public void manualBeaconUsesFrequencyForConnectedBand() {
+        service.setMode(RadioMode.RX);
+        service.setAprsVhfBeaconFrequency("146.5200");
+        service.setAprsUhfBeaconFrequency("433.8000");
+
+        assertTrue(service.canTransmitPositionBeacon());
+
+        selectBand(Protocol.RfModuleType.RF_SA818_UHF, 400f, 480f);
+        assertTrue(service.canTransmitPositionBeacon());
+    }
+
+    @Test public void manualBeaconRejectsFrequencyFromOtherBand() {
+        service.setMode(RadioMode.RX);
+        service.setAprsUhfBeaconFrequency("433.8000");
+        assertFalse(service.canTransmitPositionBeacon());
+
+        selectBand(Protocol.RfModuleType.RF_SA818_UHF, 400f, 480f);
+        service.setAprsUhfBeaconFrequency("144.3900");
+        assertFalse(service.canTransmitPositionBeacon());
+    }
+
+    @Test public void manualBeaconRejectsFrequencyOutsideConfiguredTxRange() {
+        selectBand(Protocol.RfModuleType.RF_SA818_UHF, 400f, 480f);
+        service.setMode(RadioMode.RX);
+        service.setMin70cmTxFreq(430);
+        service.setMax70cmTxFreq(435);
+        service.updateTxLimitsForBand();
+
+        service.setAprsUhfBeaconFrequency("433.8000");
+        assertTrue(service.canTransmitPositionBeacon());
+
+        service.setAprsUhfBeaconFrequency("439.1000");
+        assertFalse(service.canTransmitPositionBeacon());
+    }
+
+    @Test public void manualBeaconRejectsMalformedFrequency() {
+        service.setMode(RadioMode.RX);
+        service.setAprsVhfBeaconFrequency("invalid");
+        assertFalse(service.canTransmitPositionBeacon());
+    }
+
+    @Test public void manualBeaconRequiresKnownRadioBand() {
+        RadioAudioService unknownService = Robolectric.buildService(RadioAudioService.class).get();
+        unknownService.setMode(RadioMode.RX);
+        unknownService.setAprsVhfBeaconFrequency("146.5200");
+        assertFalse(unknownService.canTransmitPositionBeacon());
     }
 
     @Test public void disconnectedPositionBeaconStopsBeforeLocationLookup() {
@@ -242,6 +301,7 @@ public class RadioAudioServiceTest {
 
     @Test public void connectedPositionBeaconContinuesToLocationCheck() throws Exception {
         service.setMode(RadioMode.RX);
+        service.tuneToFreq("146.5200");
         Field sender = RadioAudioService.class.getDeclaredField("hostToEsp32");
         sender.setAccessible(true);
         sender.set(service, new Protocol.Sender(frame -> { }, false));
@@ -264,6 +324,31 @@ public class RadioAudioServiceTest {
         assertTrue(locationUnavailable[0]);
     }
 
+    @Test public void outOfBandPositionBeaconStopsBeforeLocationLookup() throws Exception {
+        service.setMode(RadioMode.RX);
+        service.setAprsUhfBeaconFrequency("433.8000");
+        Field sender = RadioAudioService.class.getDeclaredField("hostToEsp32");
+        sender.setAccessible(true);
+        sender.set(service, new Protocol.Sender(frame -> { }, false));
+        setActiveTransport(new RadioTransport() {
+            @Override public void start(Listener listener) { throw new UnsupportedOperationException(); }
+            @Override public void close() { throw new UnsupportedOperationException(); }
+            @Override public boolean isReady() { return true; }
+            @Override public void writeAsync(byte[] bytes) { throw new UnsupportedOperationException(); }
+            @Override public boolean supportsFirmwareFlashing() { return false; }
+            @Override public boolean prepareForFirmwareFlashing() { return false; }
+            @Override public String getName() { return "test"; }
+        });
+        boolean[] locationUnavailable = {false};
+        service.setCallbacks(new RadioAudioService.RadioAudioServiceCallbacks() {
+            @Override public void unknownLocation() { locationUnavailable[0] = true; }
+        });
+
+        assertTrue(service.isRadioConnected());
+        service.sendPositionBeacon();
+        assertFalse(locationUnavailable[0]);
+    }
+
     @Test public void disallowedPositionBeaconStopsBeforeSubmission() throws Exception {
         service.setMode(RadioMode.RX);
         service.tuneToFreq("150.0000");
@@ -276,7 +361,7 @@ public class RadioAudioServiceTest {
     @Test public void allowedOverrideBeaconContinuesToSubmission() throws Exception {
         service.setMode(RadioMode.RX);
         service.tuneToFreq("150.0000");
-        service.setAprsBeaconFrequency("146.5200");
+        service.setAprsVhfBeaconFrequency("146.5200");
         List<String> started = new ArrayList<>();
         service.setCallbacks(new RadioAudioService.RadioAudioServiceCallbacks() {
             @Override public void startingAprsBeacon(String frequency) { started.add(frequency); }

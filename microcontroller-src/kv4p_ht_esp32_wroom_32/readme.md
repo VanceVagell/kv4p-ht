@@ -6,10 +6,11 @@ The KV4P-HT protocol defines the communication interface between the microcontro
 
 ## Protocol Changelog
 
-### v2.0.0.2 (Unreleased, FW: 17)
+### v2.0.0.2 (Unreleased, FW: 18)
 
 * Firmware disables BLE KISS advertising and rejects new BLE connections once a USB host starts talking. USB takes precedence over BLE; switching back to BLE requires a power cycle (unplug/replug), consistent with the one-active-radio policy.
 * Added `COMMAND_DEVICE_IDENTITY` (`0x10`) with the stable chip ID and short device name, sent after HELLO on USB, Bluetooth Classic, and BLE. `FEATURE_HAS_DEVICE_IDENTITY` advertises support. The message is additive; KISS-only clients can ignore it.
+* Added NVS status reporting to the HELLO feature byte. `FEATURE_HAS_NVS_STATUS` advertises support and `FEATURE_NVS_MISSING` indicates that the hardware configuration was absent when the firmware booted, even if firmware subsequently saved a fallback configuration. Android uses this to offer a combined NVS + firmware flash.
 * Live voice audio changed from Opus on command `0x07` to 16 kHz 4-bit ADPCM on command `0x0C`.
 * Added FreeDV 2400B digital voice negotiation with `FEATURE_HAS_FREEDV_2400B` and `HOST_STATE_FREEDV_2400B`. When enabled, 7-byte Codec2 1300 frames use `COMMAND_HOST_TX_DIGITAL` and `COMMAND_RX_DIGITAL` (`0x0E`) instead of ADPCM audio.
 * Added standard KISS `TXDELAY`, `PERSIST`, and `SLOTTIME` controls. Firmware performs CSMA/p-persistence channel access and queues up to two outbound AX.25 KISS DATA frames.
@@ -165,6 +166,8 @@ typedef struct version Version;
 #define FEATURE_HAS_ESP32_AFSK (1 << 2)
 #define FEATURE_HAS_FREEDV_2400B (1 << 3)
 #define FEATURE_HAS_DEVICE_IDENTITY (1 << 4)
+#define FEATURE_HAS_NVS_STATUS (1 << 5)
+#define FEATURE_NVS_MISSING    (1 << 6)
 
 struct hello {
   Version     version;
@@ -173,7 +176,7 @@ struct hello {
 typedef struct hello Hello;
 ```
 
-Firmware sends `COMMAND_HELLO(Hello)` after boot-time radio initialization. Android validates the version/status fields, adopts `minRadioFreq`/`maxRadioFreq` as the module's usable RX range, and seeds its initial radio-module state from the appended `DeviceState`.
+Firmware sends `COMMAND_HELLO(Hello)` after boot-time radio initialization. Android validates the version/status fields, adopts `minRadioFreq`/`maxRadioFreq` as the module's usable RX range, and seeds its initial radio-module state from the appended `DeviceState`. Android also uses `FEATURE_NVS_MISSING` to prompt for a combined NVS and firmware flash when the radio booted without an explicit hardware configuration.
 
 ### `COMMAND_DEVICE_IDENTITY` Parameters
 
