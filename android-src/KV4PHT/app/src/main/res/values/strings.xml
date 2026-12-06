@@ -221,7 +221,7 @@
     <string name="physical_button_ptt">PTT</string>
     <string name="physical_button_open_sq">Open SQ</string>
     <string name="physical_button_beacon">Beacon</string>
-    <string name="physical_button_beacon_current_frequency">Beacon on current frequency</string>
+    <string name="physical_button_beacon_current_frequency">Bcn Ch.</string>
 
     <!-- Firmware and NVS configuration flashing -->
     <string name="update_now_action">Flash now</string>
