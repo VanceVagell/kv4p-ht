@@ -115,6 +115,39 @@ public class RadioAudioServiceTest {
         assertEquals(2, requests.get());
     }
 
+    @Test public void currentFrequencyBeaconButtonCapturesTxFrequencyAtPress() throws Exception {
+        service.setMode(RadioMode.RX);
+        service.tuneToFreq("146.5200");
+        service.setAprsVhfBeaconFrequency("150.0000");
+        AtomicReference<RadioAudioService.PositionBeaconTarget> requested = new AtomicReference<>();
+        List<String> started = new ArrayList<>();
+        service.setCallbacks(new RadioAudioService.RadioAudioServiceCallbacks() {
+            @Override public void beaconOnCurrentFrequencyRequested(
+                    RadioAudioService.PositionBeaconTarget target) {
+                requested.set(target);
+            }
+            @Override public void startingAprsBeacon(String frequency) { started.add(frequency); }
+        });
+        service.setPhysicalButtonAssignments(PhysicalButtonSetting.BEACON_CURRENT_FREQUENCY,
+            PhysicalButtonSetting.PTT);
+        service.getRadioModule().updateDeviceState(Protocol.DeviceState.builder()
+            .flags(Protocol.DEVICE_STATE_PHYS_PTT_DOWN).build());
+
+        invokeService("handlePhysicalButtons", new Class<?>[]{boolean.class, boolean.class}, true, false);
+        assertNotNull(requested.get());
+        assertTrue(service.canTransmitPositionBeacon(requested.get()));
+        assertFalse(service.canTransmitPositionBeacon());
+        assertEquals(RadioMode.RX, service.getMode());
+
+        service.tuneToFreq("150.0000");
+        assertTrue(service.canTransmitPositionBeacon(requested.get()));
+        Method perform = RadioAudioService.class.getDeclaredMethod("performPositionBeacon",
+            double.class, double.class, RadioAudioService.PositionBeaconTarget.class);
+        perform.setAccessible(true);
+        perform.invoke(service, -37.8d, 144.9d, requested.get());
+        assertEquals(List.of("146.5200"), started);
+    }
+
     @Test public void frequencyInputNormalizesClampsAndFallsBackWithinSelectedBand() {
         assertEquals("146.7000", service.validateFrequency("1467"));
         assertEquals("134.0000", service.validateFrequency("100"));

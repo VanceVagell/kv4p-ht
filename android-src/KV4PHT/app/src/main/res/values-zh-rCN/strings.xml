@@ -183,6 +183,7 @@
     <string name="physical_button_ptt">PTT</string>
     <string name="physical_button_open_sq">打开静噪</string>
     <string name="physical_button_beacon">信标</string>
+    <string name="physical_button_beacon_current_frequency">在当前频率发送信标</string>
     <string name="connect_radio_old_firmware">需要更新</string>
     <string name="connect_radio_old_firmware_message">请通过 USB 将电台连接到手机进行刷写，或在 kv4p.com/firmware.html 上刷写。</string>
 

@@ -533,6 +533,11 @@ public class MainActivity extends AppCompatActivity {
                 }
 
                 @Override
+                public void beaconOnCurrentFrequencyRequested(RadioAudioService.PositionBeaconTarget target) {
+                    runOnUiThread(() -> requestPositionBeacon(target));
+                }
+
+                @Override
                 public void showNotification(String notificationChannelId, int notificationTypeId, String title, String message, String tapIntentName) {
                     doShowNotification(notificationChannelId, notificationTypeId, title, message, tapIntentName);
                 }
@@ -1609,6 +1614,18 @@ public class MainActivity extends AppCompatActivity {
 
     @SuppressLint("MissingPermission")
     public void singleBeaconButtonClicked(View view) {
+        requestPositionBeacon(null);
+    }
+
+    /** Available for a future UI control without changing the physical-button action. */
+    public void singleBeaconOnCurrentFrequencyButtonClicked(View view) {
+        if (radioAudioService != null) {
+            requestPositionBeacon(radioAudioService.captureCurrentFrequencyBeaconTarget());
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private void requestPositionBeacon(RadioAudioService.PositionBeaconTarget target) {
         if (null == callsign || callsign.trim().isEmpty()) {
             showCallsignSnackbar(getString(R.string.set_your_callsign_to_beacon_your_position));
             return;
@@ -1616,13 +1633,20 @@ public class MainActivity extends AppCompatActivity {
         if (null == radioAudioService) {
             return;
         }
-        if (!radioAudioService.canTransmitPositionBeacon()) {
+        boolean canTransmit = target == null
+            ? radioAudioService.canTransmitPositionBeacon()
+            : radioAudioService.canTransmitPositionBeacon(target);
+        if (!canTransmit) {
             showSimpleSnackbar(getString(R.string.can_t_tx_outside_ham_band));
             return;
         }
         ensurePermissions(List.of(Manifest.permission.ACCESS_FINE_LOCATION), allGranted -> {
             if (Boolean.TRUE.equals(allGranted)) {
-                radioAudioService.sendPositionBeacon();
+                if (target == null) {
+                    radioAudioService.sendPositionBeacon();
+                } else {
+                    radioAudioService.sendPositionBeacon(target);
+                }
             }
         });
     }
