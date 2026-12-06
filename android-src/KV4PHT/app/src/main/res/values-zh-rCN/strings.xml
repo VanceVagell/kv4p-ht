@@ -21,7 +21,7 @@
     <string name="none_display2">无</string>
     <string name="save_display">保存</string>
     <string name="skip_during_scan_display">扫频时跳过</string>
-    <string name="firmware_update_display">固件升级</string>
+    <string name="firmware_update_display">刷写电台</string>
     <string name="connecting_to_bootloader_display">正在连接Bootloader</string>
     <string name="cancel_display1">取消</string>
     <string name="firmware_update_01">收发器PCB底部照片，其中reset按钮在左侧，boot按钮在右侧</string>
@@ -89,7 +89,7 @@
     <string name="handshake_message">正在寻找kv4p HT电台</string>
     <string name="module_not_found_message">射频模块未响应ESP32，请检查PCB焊点</string>
     <string name="no_firmware_installed">未安装固件</string>
-    <string name="new_firmware_available">无可用固件</string>
+    <string name="new_firmware_available">需要更新电台</string>
     <string name="set_your_callsign_to_beacon_your_position">设置你的呼号以广播位置</string>
     <string name="scan">扫频</string>
     <string name="stop_scan">停止扫频</string>
@@ -127,7 +127,7 @@
     <string name="module_state_tx">发射</string>
     <string name="more_display">更多</string>
     <string name="find_repeaters_menu_item">查找附近的中继台</string>
-    <string name="flash_firmware_menu_item">刷写固件</string>
+    <string name="flash_firmware_menu_item">刷写电台</string>
     <string name="find_repeaters_title">附近中继台</string>
     <string name="find_repeaters_instructions">登录 RepeaterBook，如果没有账户请先注册。kv4p HT 会自动为您的账户创建并保存 API 令牌。令牌仅存储在此设备上。</string>
     <string name="find_repeaters_creating_token">正在创建您的 RepeaterBook API 令牌…</string>
@@ -173,9 +173,37 @@
     <string name="mhz">MHz</string>
     <string name="app_version">应用版本</string>
     <string name="firmware_version">固件版本</string>
-    <string name="flash_firmware_title">刷写固件？</string>
+    <string name="flash_firmware_title">刷写电台？</string>
     <string name="flash_firmware_message">这将替换您 kv4p HT 上的固件。</string>
     <string name="flash_firmware_button">刷写</string>
-    <string name="firmware_flash_requires_usb">请通过 USB 连接电台以刷写固件</string>
+    <string name="firmware_flash_requires_usb">请通过 USB 连接电台以进行刷写</string>
     <string name="aprs_message_not_accepted">APRS 消息未被接受发送。</string>
+    <string name="connect_radio_old_firmware">需要更新</string>
+    <string name="connect_radio_old_firmware_message">请通过 USB 将电台连接到手机进行刷写，或在 kv4p.com/firmware.html 上刷写。</string>
+
+    <!-- Firmware and NVS configuration flashing -->
+    <string name="update_now_action">立即刷写</string>
+    <string name="nvs_missing_snackbar">电台配置（NVS）缺失</string>
+    <string name="nvs_setup_action">刷写</string>
+    <string name="nvs_missing_usb_required">请通过 USB 连接电台以刷写其配置（NVS）。</string>
+    <string name="nvs_setup_description_missing">此电台缺少配置（NVS）。请选择 PCB 版本和频段，以便刷写配置和固件。</string>
+    <string name="nvs_setup_description_outdated">此电台的固件不兼容。请选择 PCB 版本和频段，以便刷写配置和固件。</string>
+    <string name="pcb_version_label">PCB 版本</string>
+    <string name="pcb_version_hint">选择 PCB 版本...</string>
+    <string name="pcb_version_v1x">版本 1.x</string>
+    <string name="pcb_version_v2abc">版本 2.0a、2.0b 或 2.0c</string>
+    <string name="pcb_version_v2de">版本 2.0d、2.0e 或 2.1x</string>
+    <string name="band_label">频段</string>
+    <string name="band_hint">选择 VHF 或 UHF...</string>
+    <string name="band_vhf_option">VHF（2 米波段）</string>
+    <string name="band_uhf_option">UHF（70 厘米波段）</string>
+     <string name="flash_firmware_and_nvs_button">刷写</string>
+    <string name="flash_firmware_and_nvs_title">立即刷写？</string>
+    <string name="flash_firmware_and_nvs_message">这将替换您 kv4p HT 上的固件和配置。请确保所选的 PCB 版本和频段与您的电台匹配。</string>
+    <string name="flash_firmware_and_nvs_confirm_button">刷写</string>
+    <string name="flashing_firmware_percent">正在刷写 %1$d%%</string>
+    <string name="updating_radio_percent">正在刷写 %1$d%%</string>
+    <string name="firmware_flash_failed">电台更新失败。如果持续失败，请使用 kv4p.com/firmware.html 上的网页刷写工具。</string>
+    <string name="successfully_updated_firmware_and_nvs">固件和电台配置更新成功</string>
+    <string name="flash_firmware_and_nvs_menu_message">这将替换您 kv4p HT 上的固件和配置。接下来您将选择 PCB 版本和频段。</string>
 </resources>

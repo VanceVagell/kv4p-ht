@@ -5,12 +5,13 @@ import static org.dkaukov.esp32.chip.Esp32ChipId.ESP32;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.IntStream;
-import java.util.stream.Stream;
 
 import com.hoho.android.usbserial.driver.UsbSerialPort;
 import com.vagell.kv4pht.R;
@@ -36,12 +37,18 @@ public final class FirmwareUtils {
 
     private static final AtomicBoolean isFlashing = new AtomicBoolean(false);
 
-    public static final int PACKAGED_FIRMWARE_VER = 17;
+    public static final int PACKAGED_FIRMWARE_VER = 18;
 
     private static final int ESP32_BOOTLOADER = R.raw.bootloader;
     private static final int ESP32_PARTITION_TABLE = R.raw.partitions;
     private static final int ESP32_BOOT_APP_0 = R.raw.boot_app0;
-    private static final int ESP32_APP = R.raw.firmware_v17;
+    private static final int ESP32_APP = R.raw.firmware_v18;
+
+    private static final List<FlashRegion> FIRMWARE_REGIONS = List.of(
+            FlashRegion.BOOTLOADER,
+            FlashRegion.PARTITION_TABLE,
+            FlashRegion.APP_BOOTLOADER,
+            FlashRegion.APP_0);
 
     static {
         LoggerFactory.getLogger(EspFlasherProtocol.class).trace("Init..");
@@ -65,35 +72,52 @@ public final class FirmwareUtils {
     }
 
     public static void flashFirmware(Context ctx, UsbSerialPort usbSerialPort, FirmwareCallback callback) {
+        flashFirmware(ctx, usbSerialPort, null, callback);
+    }
+
+    public static void flashFirmware(Context ctx, UsbSerialPort usbSerialPort, NvsConfig nvsConfig,
+                                     FirmwareCallback callback) {
         if (!isFlashing.compareAndSet(false, true)) {
             Log.w(TAG, "Warning: Already flashing.");
             return;
         }
         try {
             setBaudRate(usbSerialPort, EspFlasherApi.ESP_ROM_BAUD);
-            Log.i(TAG, "Starting firmware flash, version: " + PACKAGED_FIRMWARE_VER);
+            Log.i(TAG, "Starting radio flash, firmware version: " + PACKAGED_FIRMWARE_VER
+                    + ", nvs=" + (nvsConfig != null));
+            List<FlashRegion> regions = new ArrayList<>(FIRMWARE_REGIONS);
+            if (nvsConfig != null) {
+                regions.add(regions.indexOf(FlashRegion.APP_0), FlashRegion.NVS);
+            }
             Map<FlashRegion, byte[]> flashRegions = new EnumMap<>(FlashRegion.class);
             flashRegions.put(FlashRegion.BOOTLOADER, readResource(ctx, ESP32_BOOTLOADER));
             flashRegions.put(FlashRegion.PARTITION_TABLE, readResource(ctx, ESP32_PARTITION_TABLE));
             flashRegions.put(FlashRegion.APP_BOOTLOADER, readResource(ctx, ESP32_BOOT_APP_0));
             flashRegions.put(FlashRegion.APP_0, readResource(ctx, ESP32_APP));
+            if (nvsConfig != null) {
+                flashRegions.put(FlashRegion.NVS, readResource(ctx, nvsConfig.getRawResourceId()));
+            }
             StartStage flasher = EspFlasherApi.connect(getSerialTransport(usbSerialPort))
-                .withCallBack(getProgressCallback(flashRegions, callback));
+                .withCallBack(getProgressCallback(regions, flashRegions, callback));
             callback.connectedToBootloader();
-            flasher.withBaudRate(EspFlasherApi.ESP_ROM_BAUD_HIGHEST, b -> setBaudRate(usbSerialPort, b))
+            EspFlasherApi.StubReadyStage stage = flasher
+                .withBaudRate(EspFlasherApi.ESP_ROM_BAUD_HIGHEST, b -> setBaudRate(usbSerialPort, b))
                 .chipDetect()
                 .loadStub()
                 .withCompression(false)
                 .writeFlash(ESP32.getRegion(FlashRegion.BOOTLOADER), flashRegions.get(FlashRegion.BOOTLOADER))
                 .writeFlash(ESP32.getRegion(FlashRegion.PARTITION_TABLE), flashRegions.get(FlashRegion.PARTITION_TABLE))
-                .writeFlash(ESP32.getRegion(FlashRegion.APP_BOOTLOADER), flashRegions.get(FlashRegion.APP_BOOTLOADER))
-                .withCompression(true)
+                .writeFlash(ESP32.getRegion(FlashRegion.APP_BOOTLOADER), flashRegions.get(FlashRegion.APP_BOOTLOADER));
+            if (nvsConfig != null) {
+                stage = stage.writeFlash(ESP32.getRegion(FlashRegion.NVS), flashRegions.get(FlashRegion.NVS));
+            }
+            stage.withCompression(true)
                 .writeFlash(ESP32.getRegion(FlashRegion.APP_0), flashRegions.get(FlashRegion.APP_0))
                 .reset();
-            Log.i(TAG, "Firmware flash completed successfully.");
+            Log.i(TAG, "Radio flash completed successfully.");
             callback.doneFlashing(true);
         } catch (Exception e) {
-            Log.e(TAG, "Firmware flashing failed", e);
+            Log.e(TAG, "Radio flashing failed", e);
             callback.doneFlashing(false);
         } finally {
             isFlashing.set(false);
@@ -134,14 +158,12 @@ public final class FirmwareUtils {
         };
     }
 
-    private static ProgressCallback getProgressCallback(Map<FlashRegion, byte[]> flashRegions, FirmwareCallback callback) {
+    private static ProgressCallback getProgressCallback(List<FlashRegion> regions,
+                                                        Map<FlashRegion, byte[]> flashRegions,
+                                                        FirmwareCallback callback) {
         return new ProgressCallback() {
             int part = 0;
-            final int[] regionSizes = Stream.of(
-                    FlashRegion.BOOTLOADER,
-                    FlashRegion.PARTITION_TABLE,
-                    FlashRegion.APP_BOOTLOADER,
-                    FlashRegion.APP_0)
+            final int[] regionSizes = regions.stream()
                 .mapToInt(region -> Objects.requireNonNull(flashRegions.get(region)).length).toArray();
             final int totalSize = IntStream.of(regionSizes).sum();
             int completedSoFar = 0;

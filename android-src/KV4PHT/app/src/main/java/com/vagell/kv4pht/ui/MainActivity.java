@@ -108,6 +108,7 @@ public class MainActivity extends AppCompatActivity {
     private Snackbar usbSnackbar = null;
     private Snackbar callsignSnackbar = null;
     private Snackbar versionSnackbar = null;
+    private Snackbar nvsSnackbar = null;
     private Snackbar radioModuleNotFoundSnackbar = null;
 
     // Android permission stuff
@@ -304,6 +305,10 @@ public class MainActivity extends AppCompatActivity {
                     showBand(BandType.BAND_UNKNOWN);
                     sMeterUpdate(0); // No rx when no radio
                     resetActiveRadioUi();
+                    if (nvsSnackbar != null) {
+                        nvsSnackbar.dismiss();
+                        nvsSnackbar = null;
+                    }
                     showUSBSnackbar();
                     findViewById(R.id.pttButton).setClickable(false);
                 }
@@ -336,6 +341,10 @@ public class MainActivity extends AppCompatActivity {
                     if (versionSnackbar != null) {
                         versionSnackbar.dismiss();
                         versionSnackbar = null;
+                    }
+                    if (nvsSnackbar != null) {
+                        nvsSnackbar.dismiss();
+                        nvsSnackbar = null;
                     }
                     if (radioModuleNotFoundSnackbar != null) {
                         radioModuleNotFoundSnackbar.dismiss();
@@ -397,6 +406,11 @@ public class MainActivity extends AppCompatActivity {
                 @Override
                 public void missingFirmware() {
                     showVersionSnackbar(-1);
+                }
+
+                @Override
+                public void nvsConfigMissing() {
+                    showNvsSnackbar();
                 }
 
                 @Override
@@ -1511,7 +1525,8 @@ public class MainActivity extends AppCompatActivity {
                 .setBackgroundTint(Color.rgb(140, 20, 0)).setActionTextColor(Color.WHITE).setTextColor(Color.WHITE)
                 .setAnchorView(findViewById(R.id.bottomNavigationView));
         if (canFlashFirmware()) {
-            versionSnackbar.setAction("Flash now", view -> startFirmwareActivity());
+            versionSnackbar.setAction(getString(R.string.update_now_action),
+                    view -> startFirmwareActivity());
         }
 
         // Make the text of the snackbar larger.
@@ -1521,6 +1536,34 @@ public class MainActivity extends AppCompatActivity {
         snackbarTextView.setTextSize(20);
 
         versionSnackbar.show();
+    }
+
+    /**
+     * Alerts the user that the radio's NVS hardware configuration is missing.
+     */
+    @SuppressWarnings("java:S3398")
+    private void showNvsSnackbar() {
+        if (nvsSnackbar != null) {
+            nvsSnackbar.dismiss();
+        }
+        boolean canFlash = canFlashFirmware();
+        CharSequence snackbarMsg = getString(canFlash
+                ? R.string.nvs_missing_snackbar : R.string.nvs_missing_usb_required);
+        nvsSnackbar = Snackbar.make(this, findViewById(R.id.mainTopLevelLayout), snackbarMsg, BaseTransientBottomBar.LENGTH_INDEFINITE)
+                .setBackgroundTint(Color.rgb(140, 20, 0)).setActionTextColor(Color.WHITE).setTextColor(Color.WHITE)
+                .setAnchorView(findViewById(R.id.bottomNavigationView));
+        if (canFlash) {
+            nvsSnackbar.setAction(getString(R.string.nvs_setup_action),
+                    view -> startFirmwareActivity());
+        }
+
+        // Make the text of the snackbar larger.
+        TextView snackbarActionTextView = (TextView) nvsSnackbar.getView().findViewById(com.google.android.material.R.id.snackbar_action);
+        snackbarActionTextView.setTextSize(20);
+        TextView snackbarTextView = (TextView) nvsSnackbar.getView().findViewById(com.google.android.material.R.id.snackbar_text);
+        snackbarTextView.setTextSize(20);
+
+        nvsSnackbar.show();
     }
 
     private final BroadcastReceiver usbReceiver = new BroadcastReceiver() {
@@ -1650,7 +1693,7 @@ public class MainActivity extends AppCompatActivity {
                 handleSettingsResult(resultCode, data);
                 break;
             case REQUEST_FIRMWARE:
-                handleFirmwareResult(resultCode);
+                handleFirmwareResult(resultCode, data);
                 break;
             case REQUEST_FIND_REPEATERS:
                 handleFindRepeatersResult(resultCode);
@@ -1698,11 +1741,15 @@ public class MainActivity extends AppCompatActivity {
         viewModel.loadDataAsync(this::applySettings);
     }
 
-    private void handleFirmwareResult(int resultCode) {
+    private void handleFirmwareResult(int resultCode, Intent data) {
         if (resultCode != Activity.RESULT_OK) {
             return;
         }
-        showSimpleSnackbar(getString(R.string.successfully_updated_firmware));
+        boolean nvsFlashed = data != null
+                && data.getBooleanExtra(FirmwareActivity.EXTRA_NVS_FLASHED, false);
+        showSimpleSnackbar(getString(nvsFlashed
+                ? R.string.successfully_updated_firmware_and_nvs
+                : R.string.successfully_updated_firmware));
         if (radioAudioService != null) {
             radioAudioService.renegotiateAfterFlashing();
         }
@@ -1826,9 +1873,13 @@ public class MainActivity extends AppCompatActivity {
                 if (item.getItemId() == R.id.import_from_repeaterbook) {
                     startFindRepeatersActivity();
                 } else if (item.getItemId() == R.id.flash_firmware) {
+                    boolean nvsRequired = radioAudioService != null
+                            && radioAudioService.shouldFlashNvsConfig();
                     new MaterialAlertDialogBuilder(activity)
                             .setTitle(getString(R.string.flash_firmware_title))
-                            .setMessage(getString(R.string.flash_firmware_message))
+                            .setMessage(getString(nvsRequired
+                                    ? R.string.flash_firmware_and_nvs_menu_message
+                                    : R.string.flash_firmware_message))
                             .setPositiveButton(getString(R.string.flash_firmware_button), (d, i) -> {
                                 startFirmwareActivity();
                             })

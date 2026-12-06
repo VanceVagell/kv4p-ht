@@ -1,101 +1,198 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:orientation="vertical"
-    tools:context=".ui.FirmwareActivity"
     android:background="@drawable/bg"
-    android:paddingTop="96dp"
-    android:paddingRight="24dp"
-    android:paddingBottom="24dp"
-    android:paddingLeft="24dp"
-    android:id="@+id/firmwareTopLevelView">
-
-    <TextView
-        android:id="@+id/firmwareToolbarTitle"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:text="@string/firmware_update_display"
-        android:textSize="32sp"
-        app:fontWeight="500"
-        android:textColor="@color/primary"
-        android:layout_marginBottom="16dp"
-        android:layout_gravity="center"/>
-
-    <TextView
-        android:id="@+id/firmwareStatusText"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:fontFamily="@font/jost"
-        android:textStyle="italic"
-        android:gravity="center"
-        android:text="@string/connecting_to_bootloader_display"
-        android:textColor="@color/primary_deselected"
-        android:textSize="24dp"
-        android:maxLines="1"/>
-
-    <com.google.android.material.progressindicator.CircularProgressIndicator
-        android:id="@+id/firmwareProgressIndicator"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:indeterminate="true"
-        android:layout_gravity="center"
-        android:paddingTop="24dp"
-        app:trackColor="@color/primary_deselected"
-        app:indicatorColor="@color/accent"/>
-
-    <TextView
-        android:id="@+id/firmwareInstructionText1"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:paddingTop="32dp"
-        android:fontFamily="@font/jost"
-        android:text="@string/firmware_update_02"
-        android:textColor="@color/primary_deselected"
-        android:textSize="20dp"/>
-
-    <ImageView
-        android:id="@+id/firmwareInstructionImage"
-        android:paddingTop="32dp"
-        android:layout_width="match_parent"
-        android:layout_height="256dp"
-        android:contentDescription="@string/firmware_update_01"
-        android:scaleType="centerInside"
-        android:src="@drawable/firmware_instructions" />
-
-    <TextView
-        android:id="@+id/firmwareInstructionText2"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:paddingTop="32dp"
-        android:fontFamily="@font/jost"
-        android:text="@string/firmware_update_03"
-        android:textColor="@color/primary_deselected"
-        android:textSize="20dp"
-        android:visibility="gone"/>
+    android:fillViewport="true"
+    tools:context=".ui.FirmwareActivity">
 
     <LinearLayout
-        android:id="@+id/firmwareButtons"
+        android:id="@+id/firmwareTopLevelView"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:layout_marginTop="32dp"
-        android:gravity="right">
+        android:orientation="vertical"
+        android:paddingTop="96dp"
+        android:paddingRight="24dp"
+        android:paddingBottom="24dp"
+        android:paddingLeft="24dp">
 
-        <Button
-            android:id="@+id/firmwareCancelButton"
+        <TextView
+            android:id="@+id/firmwareToolbarTitle"
             android:layout_width="wrap_content"
-            android:layout_height="56dp"
-            android:layout_weight="0"
-            android:background="?android:attr/selectableItemBackground"
-            android:text="@string/cancel_display1"
-            android:textSize="20dp"
-            android:textFontWeight="500"
+            android:layout_height="wrap_content"
+            android:text="@string/firmware_update_display"
+            android:textSize="32sp"
+            app:fontWeight="500"
             android:textColor="@color/primary"
-            android:textAllCaps="false"
-            android:enabled="true"
-            android:onClick="firmwareCancelButtonClicked" />
+            android:layout_marginBottom="16dp"
+            android:layout_gravity="center"/>
+
+        <TextView
+            android:id="@+id/firmwareStatusText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:fontFamily="@font/jost"
+            android:textStyle="italic"
+            android:gravity="center"
+            android:text="@string/connecting_to_bootloader_display"
+            android:textColor="@color/primary_deselected"
+            android:textSize="24dp"
+            android:maxLines="1"/>
+
+        <com.google.android.material.progressindicator.CircularProgressIndicator
+            android:id="@+id/firmwareProgressIndicator"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:indeterminate="true"
+            android:layout_gravity="center"
+            android:paddingTop="24dp"
+            app:trackColor="@color/primary_deselected"
+            app:indicatorColor="@color/accent"/>
+
+        <LinearLayout
+            android:id="@+id/firmwareNvsSetupPanel"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/firmwareNvsSetupDescription"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:paddingTop="24dp"
+                android:fontFamily="@font/jost"
+                android:textColor="@color/primary"
+                android:textSize="20dp"/>
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:paddingTop="24dp"
+                android:fontFamily="@font/jost"
+                android:text="@string/pcb_version_label"
+                android:textColor="@color/primary"
+                android:textSize="18dp"
+                android:labelFor="@id/firmwarePcbVersionDropdown"/>
+
+            <com.google.android.material.textfield.TextInputLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox.ExposedDropdownMenu"
+                app:hintTextColor="@color/primary_deselected"
+                app:boxStrokeColor="@color/primary"
+                android:textColorHint="@color/primary_deselected">
+
+                <AutoCompleteTextView
+                    android:id="@+id/firmwarePcbVersionDropdown"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:hint="@string/pcb_version_hint"
+                    android:inputType="none"
+                    android:textSize="20dp"
+                    android:textColor="@color/primary"/>
+            </com.google.android.material.textfield.TextInputLayout>
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:paddingTop="16dp"
+                android:fontFamily="@font/jost"
+                android:text="@string/band_label"
+                android:textColor="@color/primary"
+                android:textSize="18dp"
+                android:labelFor="@id/firmwareBandDropdown"/>
+
+            <com.google.android.material.textfield.TextInputLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox.ExposedDropdownMenu"
+                app:hintTextColor="@color/primary_deselected"
+                app:boxStrokeColor="@color/primary"
+                android:textColorHint="@color/primary_deselected">
+
+                <AutoCompleteTextView
+                    android:id="@+id/firmwareBandDropdown"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:hint="@string/band_hint"
+                    android:inputType="none"
+                    android:textSize="20dp"
+                    android:textColor="@color/primary"/>
+            </com.google.android.material.textfield.TextInputLayout>
+
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/firmwareInstructionText1"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingTop="32dp"
+            android:fontFamily="@font/jost"
+            android:text="@string/firmware_update_02"
+            android:textColor="@color/primary_deselected"
+            android:textSize="20dp"/>
+
+        <ImageView
+            android:id="@+id/firmwareInstructionImage"
+            android:paddingTop="32dp"
+            android:layout_width="match_parent"
+            android:layout_height="256dp"
+            android:contentDescription="@string/firmware_update_01"
+            android:scaleType="centerInside"
+            android:src="@drawable/firmware_instructions" />
+
+        <TextView
+            android:id="@+id/firmwareInstructionText2"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingTop="32dp"
+            android:fontFamily="@font/jost"
+            android:text="@string/firmware_update_03"
+            android:textColor="@color/primary_deselected"
+            android:textSize="20dp"
+            android:visibility="gone"/>
+
+        <LinearLayout
+            android:id="@+id/firmwareButtons"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:layout_marginTop="32dp"
+            android:gravity="right">
+
+            <Button
+                android:id="@+id/firmwareCancelButton"
+                android:layout_width="wrap_content"
+                android:layout_height="56dp"
+                android:layout_weight="0"
+                android:background="?android:attr/selectableItemBackground"
+                android:text="@string/cancel_display1"
+                android:textSize="20dp"
+                android:textFontWeight="500"
+                android:textColor="@color/primary"
+                android:textAllCaps="false"
+                android:enabled="true"
+                android:onClick="firmwareCancelButtonClicked" />
+
+            <Button
+                android:id="@+id/firmwareFlashButton"
+                android:layout_width="wrap_content"
+                android:layout_height="56dp"
+                android:layout_weight="0"
+                android:layout_marginStart="8dp"
+                android:enabled="false"
+                android:text="@string/flash_firmware_and_nvs_button"
+                android:textSize="20dp"
+                android:textFontWeight="500"
+                android:textColor="@color/black"
+                android:textAllCaps="false"
+                android:visibility="gone"
+                android:onClick="firmwareFlashButtonClicked" />
+        </LinearLayout>
     </LinearLayout>
-</LinearLayout>
+</ScrollView>

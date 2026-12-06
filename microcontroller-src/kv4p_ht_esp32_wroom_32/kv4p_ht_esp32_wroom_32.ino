@@ -34,7 +34,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #include "utils.h"
 #include "board.h"
 
-const uint16_t FIRMWARE_VER = 17;
+const uint16_t FIRMWARE_VER = 18;
 
 const uint32_t RSSI_REPORT_INTERVAL_MS = 100;
 const uint32_t DEVICE_STATE_REPORT_INTERVAL_MS = 500;
@@ -188,7 +188,8 @@ uint8_t getFirmwareFeatures() {
     | (hw.features.hasPhysPTT ? FEATURE_HAS_PHY_PTT : 0)
     | FEATURE_HAS_ESP32_AFSK
     | FEATURE_HAS_FREEDV_2400B
-    | FEATURE_HAS_DEVICE_IDENTITY;
+    | FEATURE_HAS_DEVICE_IDENTITY
+    | nvsStatusFeatureBits(hwConfigMissingAtBoot);
 }
 
 Mode rxIdleMode() {

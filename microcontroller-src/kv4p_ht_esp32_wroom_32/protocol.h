@@ -82,6 +82,12 @@ REQUIRE_TRIVIALLY_COPYABLE(Version);
 #define FEATURE_HAS_ESP32_AFSK (1 << 2)
 #define FEATURE_HAS_FREEDV_2400B (1 << 3)
 #define FEATURE_HAS_DEVICE_IDENTITY (1 << 4)
+#define FEATURE_HAS_NVS_STATUS (1 << 5)
+#define FEATURE_NVS_MISSING    (1 << 6)
+
+inline uint8_t nvsStatusFeatureBits(bool nvsMissing) {
+  return FEATURE_HAS_NVS_STATUS | (nvsMissing ? FEATURE_NVS_MISSING : 0);
+}
 
 // COMMAND_DEVICE_IDENTITY payload: uint32 chipId, uint8 nameLen, UTF-8 name.
 // The name is length-prefixed and bounded so the frame stays small.

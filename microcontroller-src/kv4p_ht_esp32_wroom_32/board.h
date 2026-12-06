@@ -44,6 +44,10 @@ typedef uint8_t hw_ver_t;  // This allows us to do a lot more in the future if w
 
 Preferences prefs;
 
+// Captured before boardSetup() may auto-create a fallback config. This tells the
+// host whether this boot started without an explicitly provisioned NVS config.
+bool hwConfigMissingAtBoot = false;
+
 bool isHardwareConfigExists() {
   prefs.begin("hwconfig", true); // read-only
   bool exists = prefs.isKey("HWCONFIG");
@@ -106,7 +110,8 @@ hw_ver_t getHardwareVersion() {
 }
 
 void inline boardSetup() {
-  if (isHardwareConfigExists()) {
+  hwConfigMissingAtBoot = !isHardwareConfigExists();
+  if (!hwConfigMissingAtBoot) {
     loadHardwareConfig();
   } else {
     // Fallback to legacy detection

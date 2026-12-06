@@ -91,7 +91,7 @@ jobs:
         run: |
           install -m 0644 \
             ../../.pr-firmware/firmware.bin \
-            app/src/main/res/raw/firmware_v17.bin
+            app/src/main/res/raw/firmware_v18.bin
       - name: Gradle Check
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}  # Needed to get PR information, if any

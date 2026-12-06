@@ -63,6 +63,17 @@ public class RadioAudioServiceTest {
         selectBand(Protocol.RfModuleType.RF_SA818_VHF, 134f, 174f);
     }
 
+    @Test public void nvsStatusComesFromHelloFeatureBits() {
+        assertEquals(NvsStatus.UNKNOWN, RadioAudioService.nvsStatusFromVersion(
+                Protocol.FirmwareVersion.builder().build()));
+        assertEquals(NvsStatus.UNKNOWN, RadioAudioService.nvsStatusFromVersion(
+                Protocol.FirmwareVersion.builder().hasNvsStatus(false).nvsMissing(true).build()));
+        assertEquals(NvsStatus.OK, RadioAudioService.nvsStatusFromVersion(
+                Protocol.FirmwareVersion.builder().hasNvsStatus(true).nvsMissing(false).build()));
+        assertEquals(NvsStatus.MISSING, RadioAudioService.nvsStatusFromVersion(
+                Protocol.FirmwareVersion.builder().hasNvsStatus(true).nvsMissing(true).build()));
+    }
+
     @Test public void bindingRestoresFrequencyAndSquelchAndReturnsService() {
         Intent intent = new Intent().putExtra("callsign", "VK3TEST")
             .putExtra("squelch", 4).putExtra("activeMemoryId", -1)

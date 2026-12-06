@@ -243,6 +243,7 @@ public class RadioAudioService extends Service {
     private final Set<String> suppressedBleAddresses = new HashSet<>();
     private final Map<String, Long> suppressedBleLastSeen = new HashMap<>();
     private final Map<String, FirmwareStatus> firmwareStatusByDevice = new HashMap<>();
+    private final Map<String, NvsStatus> nvsStatusByDevice = new HashMap<>();
     private final Map<String, Protocol.DeviceIdentity> deviceIdentityByDeviceId = new HashMap<>();
     private volatile List<PairedRadio> pairedRadios = Collections.emptyList();
     private PairedRadioStore pairedRadioStore;
@@ -333,6 +334,7 @@ public class RadioAudioService extends Service {
         default void initialDeviceStateReceived() {}
         default void radioConfigChanged() {}
         default void missingFirmware() {}
+        default void nvsConfigMissing() {}
         default void txStarted() {}
         default void txEnded() {}
         default void moduleStateChanged(boolean txActive, boolean squelched) {}
@@ -684,6 +686,9 @@ public class RadioAudioService extends Service {
      */
     public void start() {
         usbManager = (UsbManager) getSystemService(Context.USB_SERVICE);
+        // A freshly bound UI needs its own missing-radio notification even if the service
+        // already notified a previous activity instance (for example, after a rotation).
+        radioMissingNotified = false;
         if (bleScanner == null) {
             bleScanner = new BleRadioScanner(this, handler, new BleRadioScanner.Listener() {
                 @Override
@@ -1782,6 +1787,7 @@ public class RadioAudioService extends Service {
         handler.post(() -> {
             pairedRadios = Collections.unmodifiableList(withoutPairedRadio(pairedRadios, address));
             firmwareStatusByDevice.remove(address);
+            nvsStatusByDevice.remove(address);
             persistPairedRadios();
             if (isActiveBle(address)) {
                 radioMissing();
@@ -1902,6 +1908,12 @@ public class RadioAudioService extends Service {
             lastReconcileLogSummary = summary;
         }
         applyConnectionDecision(decision);
+        // With no USB radio and no active connection, tell the UI the radio is missing so it can
+        // prompt the user to plug it in. This also covers the initial app launch case.
+        if (input.activeDevice == null && !input.connecting
+                && (input.usbDevices == null || input.usbDevices.isEmpty())) {
+            notifyRadioMissing();
+        }
         scheduleConnectionStatePublish();
     }
 
@@ -2007,6 +2019,7 @@ public class RadioAudioService extends Service {
             bleScanner.stop();
         }
         firmwareStatusByDevice.put(deviceId, FirmwareStatus.UNKNOWN);
+        nvsStatusByDevice.put(deviceId, NvsStatus.UNKNOWN);
         UsbDeviceConnection connection = usbManager != null ? usbManager.openDevice(device) : null;
         if (connection == null) {
             failConnection("Could not open USB radio");
@@ -2058,6 +2071,7 @@ public class RadioAudioService extends Service {
         connectingLink = RadioLinkType.BLE;
         bleScanner.stop();
         firmwareStatusByDevice.put(address, FirmwareStatus.UNKNOWN);
+        nvsStatusByDevice.put(address, NvsStatus.UNKNOWN);
         RadioTransport transport = new BleKissRadioTransport(this, handler,
                 entry.getDevice(), address, entry.getName());
         activeTransport.set(transport);
@@ -2457,6 +2471,7 @@ public class RadioAudioService extends Service {
                 connectingLink = RadioLinkType.NONE;
                 lastConnectionError = null;
                 firmwareStatusByDevice.put(transport.getDeviceId(), FirmwareStatus.UNKNOWN);
+                nvsStatusByDevice.put(transport.getDeviceId(), NvsStatus.UNKNOWN);
                 deviceIdentityByDeviceId.remove(transport.getDeviceId());
                 callbacks.hideSnackBar();
                 hostToEsp32 = new Protocol.Sender(transport::writeAsync);
@@ -2593,6 +2608,7 @@ public class RadioAudioService extends Service {
         // Turn off scanning if it was on (e.g. if radio was unplugged briefly and reconnected)
         setScanning(false);
         radioConnected();
+        updateNvsStatus(version);
     }
 
     private String handshakeLog(int handshakeId, String message) {
@@ -2695,6 +2711,30 @@ public class RadioAudioService extends Service {
             return;
         }
         firmwareStatusByDevice.put(transport.getDeviceId(), status);
+        scheduleConnectionStatePublish();
+    }
+
+    private void updateNvsStatus(Protocol.FirmwareVersion version) {
+        NvsStatus status = nvsStatusFromVersion(version);
+        markActiveNvsStatus(status);
+        if (status == NvsStatus.MISSING) {
+            callbacks.nvsConfigMissing();
+        }
+    }
+
+    static NvsStatus nvsStatusFromVersion(Protocol.FirmwareVersion version) {
+        if (version == null || !version.isHasNvsStatus()) {
+            return NvsStatus.UNKNOWN;
+        }
+        return version.isNvsMissing() ? NvsStatus.MISSING : NvsStatus.OK;
+    }
+
+    private void markActiveNvsStatus(NvsStatus status) {
+        RadioTransport transport = activeTransport.get();
+        if (transport == null) {
+            return;
+        }
+        nvsStatusByDevice.put(transport.getDeviceId(), status);
         scheduleConnectionStatePublish();
     }
 
@@ -2966,6 +3006,25 @@ public class RadioAudioService extends Service {
         return transport != null
             && transport.isReady()
             && transport.supportsFirmwareFlashing();
+    }
+
+    public FirmwareStatus getFirmwareStatus() {
+        RadioTransport transport = activeTransport.get();
+        return transport == null
+                ? FirmwareStatus.UNKNOWN
+                : firmwareStatus(transport.getDeviceId());
+    }
+
+    public NvsStatus getNvsStatus() {
+        RadioTransport transport = activeTransport.get();
+        if (transport == null) {
+            return NvsStatus.UNKNOWN;
+        }
+        return nvsStatusByDevice.getOrDefault(transport.getDeviceId(), NvsStatus.UNKNOWN);
+    }
+
+    public boolean shouldFlashNvsConfig() {
+        return getFirmwareStatus() != FirmwareStatus.OK || getNvsStatus() != NvsStatus.OK;
     }
 
     public UsbSerialPort getSerialPort() {

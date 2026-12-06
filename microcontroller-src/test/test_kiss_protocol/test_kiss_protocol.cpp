@@ -36,6 +36,8 @@ static_assert(COMMAND_HOST_TX_AX25 == 0x0F, "Host AX.25 override command id must
 static_assert(COMMAND_RX_DIGITAL == 0x0E, "RX digital command id must match Android");
 static_assert(COMMAND_DEVICE_IDENTITY == 0x10, "Device identity command id must match Android");
 static_assert(FEATURE_HAS_DEVICE_IDENTITY == (1 << 4), "Device identity feature bit must match Android");
+static_assert(FEATURE_HAS_NVS_STATUS == (1 << 5), "NVS status feature bit must match Android");
+static_assert(FEATURE_NVS_MISSING == (1 << 6), "NVS missing feature bit must match Android");
 static_assert(DEVICE_IDENTITY_HEADER_LEN == 5, "Device identity header size must match Android");
 static_assert(DEVICE_IDENTITY_MAX_NAME_LEN == 24, "Device identity name limit must match Android");
 
@@ -513,6 +515,12 @@ void test_send_kv4p_vendor_frame_escapes_payload() {
   TEST_ASSERT_EQUAL_UINT8_ARRAY(expected, stream.written(), sizeof(expected));
 }
 
+void test_nvs_status_feature_bits_report_presence_and_missing_state() {
+  TEST_ASSERT_EQUAL_UINT8(FEATURE_HAS_NVS_STATUS, nvsStatusFeatureBits(false));
+  TEST_ASSERT_EQUAL_UINT8(FEATURE_HAS_NVS_STATUS | FEATURE_NVS_MISSING,
+                          nvsStatusFeatureBits(true));
+}
+
 void test_send_device_identity_uses_chip_id_and_length_prefixed_name() {
   FakeStream stream;
   const uint32_t chipId = 0x00ACB71C;
@@ -647,6 +655,7 @@ static int runKissProtocolTests() {
   RUN_TEST(test_send_kiss_data_frame_escapes_fend_and_fesc);
   RUN_TEST(test_send_kiss_data_frame_broadcasts_to_connected_secondary_stream);
   RUN_TEST(test_send_kv4p_vendor_frame_escapes_payload);
+  RUN_TEST(test_nvs_status_feature_bits_report_presence_and_missing_state);
   RUN_TEST(test_send_device_identity_uses_chip_id_and_length_prefixed_name);
   RUN_TEST(test_send_device_identity_truncates_long_name);
   RUN_TEST(test_send_audio_routes_only_to_rx_audio_open_sessions);
