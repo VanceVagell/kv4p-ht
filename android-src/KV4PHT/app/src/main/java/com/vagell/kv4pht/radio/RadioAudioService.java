@@ -25,7 +25,6 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
 import android.bluetooth.BluetoothAdapter;
-import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothManager;
 import android.bluetooth.BluetoothProfile;
 import android.content.BroadcastReceiver;
@@ -329,7 +328,7 @@ public class RadioAudioService extends Service {
         default void startingAprsBeacon(String frequencyStr) {}
         default void scannedToMemory(int memoryId) {}
         default void tunedToFreq(String frequencyStr) {}
-        default void outdatedFirmware(int firmwareVer) {}
+        default void incorrectFirmware(int firmwareVer) {}
         default void initialDeviceStateReceived() {}
         default void radioConfigChanged() {}
         default void missingFirmware() {}
@@ -2527,7 +2526,7 @@ public class RadioAudioService extends Service {
         if (!hello.isPresent()) {
             Log.e(TAG, handshakeLog(handshakeId, "HELLO missing valid Hello payload; firmware upgrade required"));
             markActiveFirmwareStatus(FirmwareStatus.OUTDATED);
-            callbacks.outdatedFirmware(0);
+            callbacks.incorrectFirmware(0);
             setMode(RadioMode.BAD_FIRMWARE);
             return;
         }
@@ -2535,9 +2534,12 @@ public class RadioAudioService extends Service {
         Protocol.Hello helloPayload = hello.get();
         Protocol.FirmwareVersion version = helloPayload.getVersion();
         Log.d(TAG, handshakeLog(handshakeId, "hello=" + helloPayload));
-        if (version.getVer() < FirmwareUtils.PACKAGED_FIRMWARE_VER) {
+
+        // Our firmware is not backwards or forwards compatible, so ensure radio has
+        // the exact required firmware version for this app version.
+        if (version.getVer() != FirmwareUtils.PACKAGED_FIRMWARE_VER) {
             markActiveFirmwareStatus(FirmwareStatus.OUTDATED);
-            callbacks.outdatedFirmware(version.getVer());
+            callbacks.incorrectFirmware(version.getVer());
             setMode(RadioMode.BAD_FIRMWARE);
             return;
         }

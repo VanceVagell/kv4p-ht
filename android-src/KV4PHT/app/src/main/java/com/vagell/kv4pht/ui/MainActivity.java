@@ -375,7 +375,7 @@ public class MainActivity extends AppCompatActivity {
                 }
 
                 @Override
-                public void outdatedFirmware(int firmwareVer) {
+                public void incorrectFirmware(int firmwareVer) {
                     showVersionSnackbar(firmwareVer);
                 }
 
