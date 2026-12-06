@@ -255,7 +255,8 @@ public class RadioAudioService extends Service {
     private String lastReconcileLogSummary;
 
     // === APRS State ===
-    private String aprsBeaconFrequency = CURRENT_FREQUENCY;
+    private String aprsVhfBeaconFrequency = CURRENT_FREQUENCY;
+    private String aprsUhfBeaconFrequency = CURRENT_FREQUENCY;
     // Confined to the ordered APRS worker while submitting one app-scheduled beacon.
     private Float aprsBeaconTxOverrideMhz;
     @Getter
@@ -373,8 +374,23 @@ public class RadioAudioService extends Service {
         handler.post(() -> aprsBeaconSchedule.setEnabled(enabled));
     }
 
-    public void setAprsBeaconFrequency(String frequency) {
-        this.aprsBeaconFrequency = frequency;
+    public void setAprsVhfBeaconFrequency(String frequency) {
+        this.aprsVhfBeaconFrequency = frequency != null ? frequency : CURRENT_FREQUENCY;
+    }
+
+    public void setAprsUhfBeaconFrequency(String frequency) {
+        this.aprsUhfBeaconFrequency = frequency != null ? frequency : CURRENT_FREQUENCY;
+    }
+
+    private String selectedAprsBeaconFrequency() {
+        switch (getRadioType()) {
+            case VHF:
+                return aprsVhfBeaconFrequency;
+            case UHF:
+                return aprsUhfBeaconFrequency;
+            default:
+                return CURRENT_FREQUENCY;
+        }
     }
 
     public void setDigipeatPackets(boolean enabled) {
@@ -930,10 +946,26 @@ public class RadioAudioService extends Service {
     }
 
     public boolean canTransmitPositionBeacon() {
-        if (CURRENT_FREQUENCY.equals(aprsBeaconFrequency)) {
+        RadioModuleType radioType = getRadioType();
+        if (radioType != RadioModuleType.VHF && radioType != RadioModuleType.UHF) {
+            return false;
+        }
+
+        String beaconFrequency = selectedAprsBeaconFrequency();
+        if (CURRENT_FREQUENCY.equals(beaconFrequency)) {
             return canTransmitOnFrequency(radioModule.getDesiredTxFrequency());
         }
-        return canTransmitOnFrequency(Float.parseFloat(makeSafeHamFreq(aprsBeaconFrequency)));
+
+        final float frequency;
+        try {
+            frequency = Float.parseFloat(beaconFrequency.trim());
+        } catch (NumberFormatException e) {
+            return false;
+        }
+        if (frequency < getMinRadioFreq() || frequency > getMaxRadioFreq()) {
+            return false;
+        }
+        return canTransmitOnFrequency(frequency);
     }
 
     public void tuneToFreq(String frequencyStr) {
@@ -3228,6 +3260,10 @@ public class RadioAudioService extends Service {
             Log.d(TAG, "Skipping position beacon: mode does not allow this beacon frequency.");
             return;
         }
+        if (!canTransmitPositionBeacon()) {
+            Log.d(TAG, "Skipping position beacon: beacon frequency is not permitted for TX.");
+            return;
+        }
 
         if (GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(getBaseContext()) != ConnectionResult.SUCCESS) {
             Log.d(TAG, "Can't get GPS position: missing Google Play Services.");
@@ -3252,7 +3288,8 @@ public class RadioAudioService extends Service {
             Log.d(TAG, "Skipping position beacon: beacon frequency is not permitted for TX.");
             return;
         }
-        if (CURRENT_FREQUENCY.equals(aprsBeaconFrequency)) {
+        String beaconFrequencySetting = selectedAprsBeaconFrequency();
+        if (CURRENT_FREQUENCY.equals(beaconFrequencySetting)) {
             callbacks.startingAprsBeacon(activeFrequencyStr);
             sendPositionBeaconOnActiveChannel(latitude, longitude, activeFrequencyStr);
             return;
@@ -3260,13 +3297,13 @@ public class RadioAudioService extends Service {
 
         final float beaconFrequency;
         try {
-            beaconFrequency = Float.parseFloat(makeSafeHamFreq(aprsBeaconFrequency));
+            beaconFrequency = Float.parseFloat(beaconFrequencySetting.trim());
         } catch (NumberFormatException e) {
-            Log.w(TAG, "Skipping position beacon: invalid beacon frequency " + aprsBeaconFrequency, e);
+            Log.w(TAG, "Skipping position beacon: invalid beacon frequency " + beaconFrequencySetting, e);
             return;
         }
-        callbacks.startingAprsBeacon(aprsBeaconFrequency);
-        sendPositionBeaconOnSideChannel(latitude, longitude, beaconFrequency, aprsBeaconFrequency);
+        callbacks.startingAprsBeacon(beaconFrequencySetting);
+        sendPositionBeaconOnSideChannel(latitude, longitude, beaconFrequency, beaconFrequencySetting);
     }
 
     private void sendPositionBeaconOnActiveChannel(final double latitude, final double longitude,

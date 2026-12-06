@@ -881,7 +881,13 @@ public class MainActivity extends AppCompatActivity {
         }
 
         applyAprsPositionAccuracy(service, settings.get(AppSetting.SETTING_APRS_POSITION_ACCURACY));
-        applyAprsBeaconFrequency(service, settings.get(AppSetting.SETTING_APRS_BEACON_FREQUENCY));
+        String vhfBeaconFrequency = settings.get(AppSetting.SETTING_APRS_VHF_BEACON_FREQUENCY);
+        if (vhfBeaconFrequency == null) {
+            // Fall back to the pre-split setting for databases that have not migrated yet.
+            vhfBeaconFrequency = settings.get(AppSetting.SETTING_APRS_BEACON_FREQUENCY);
+        }
+        applyAprsBeaconFrequencies(service, vhfBeaconFrequency,
+            settings.get(AppSetting.SETTING_APRS_UHF_BEACON_FREQUENCY));
         applyAprsBeaconPosition(service, settings.get(AppSetting.SETTING_APRS_BEACON_POSITION));
         applyAprsIcon(service, settings.get(AppSetting.SETTING_APRS_ICON));
         applyDigipeatSetting(service, settings.get(AppSetting.SETTING_DIGIPEAT_PACKETS));
@@ -904,9 +910,13 @@ public class MainActivity extends AppCompatActivity {
         threadPoolExecutor.execute(() -> service.setAprsPositionAccuracy(positionAccuracy));
     }
 
-    private void applyAprsBeaconFrequency(RadioAudioService service, String beaconFrequency) {
-        if (beaconFrequency != null) {
-            threadPoolExecutor.execute(() -> service.setAprsBeaconFrequency(beaconFrequency));
+    private void applyAprsBeaconFrequencies(RadioAudioService service, String vhfBeaconFrequency,
+                                            String uhfBeaconFrequency) {
+        if (vhfBeaconFrequency != null) {
+            threadPoolExecutor.execute(() -> service.setAprsVhfBeaconFrequency(vhfBeaconFrequency));
+        }
+        if (uhfBeaconFrequency != null) {
+            threadPoolExecutor.execute(() -> service.setAprsUhfBeaconFrequency(uhfBeaconFrequency));
         }
     }
 

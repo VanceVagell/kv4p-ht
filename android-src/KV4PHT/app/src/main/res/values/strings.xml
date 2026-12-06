@@ -64,10 +64,10 @@
     <string name="advanced">Advanced</string>
     <string name="versions">Versions</string>
     <string name="bandwidth">Bandwidth</string>
-    <string name="min_2m_tx_frequency">Min 2m TX frequency</string>
-    <string name="max_2m_tx_frequency">Max 2m TX frequency</string>
-    <string name="min_70cm_tx_frequency">Min 70cm TX frequency</string>
-    <string name="max_70cm_tx_frequency">Max 70cm TX frequency</string>
+    <string name="min_2m_tx_frequency">Min VHF TX frequency</string>
+    <string name="max_2m_tx_frequency">Max VHF TX frequency</string>
+    <string name="min_70cm_tx_frequency">Min UHF TX frequency</string>
+    <string name="max_70cm_tx_frequency">Max UHF TX frequency</string>
     <string name="mic_gain_boost">Mic gain boost</string>
     <string name="repeaterbook_api_key">RepeaterBook API key</string>
     <string name="repeaterbook_api_key_hint">Paste or enter key</string>
@@ -101,7 +101,8 @@
     <string name="position_beacon_message_2">" position on active frequency"</string>
     <string name="settings">Settings</string>
     <string name="beacon_my_position">Beacon my position</string>
-    <string name="beacon_to_frequency">Beacon to frequency</string>
+    <string name="vhf_beacon_frequency">VHF beacon frequency</string>
+    <string name="uhf_beacon_frequency">UHF beacon frequency</string>
     <string name="beaconing_aprs_on">Beaconing APRS on %1$s...</string>
     <string name="current">Current</string>
     <string name="freq_144_3900" translatable="false">144.3900</string>
@@ -111,6 +112,10 @@
     <string name="freq_144_8000" translatable="false">144.8000</string>
     <string name="freq_145_1750" translatable="false">145.1750</string>
     <string name="freq_145_8250" translatable="false">145.8250</string>
+    <string name="freq_432_5000" translatable="false">432.5000</string>
+    <string name="freq_432_5750" translatable="false">432.5750</string>
+    <string name="freq_433_8000" translatable="false">433.8000</string>
+    <string name="freq_439_1000" translatable="false">439.1000</string>
     <string name="aprs_my_position_icon">My position icon</string>
     <string name="aprs_message_filter">Message filter</string>
     <string name="aprs_show_all">Show all</string>

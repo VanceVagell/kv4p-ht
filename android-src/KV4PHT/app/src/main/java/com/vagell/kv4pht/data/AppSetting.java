@@ -35,7 +35,9 @@ public class AppSetting {
     public static final String SETTING_DISABLE_ANIMATIONS = "disableAnimations";
     public static final String SETTING_APRS_POSITION_ACCURACY = "aprsPositionAccuracy";
     public static final String SETTING_APRS_BEACON_POSITION = "aprsBeaconPosition";
-    public static final String SETTING_APRS_BEACON_FREQUENCY = "aprsBeaconFrequency";
+    public static final String SETTING_APRS_BEACON_FREQUENCY = "aprsBeaconFrequency"; // Legacy; migrated to the VHF setting.
+    public static final String SETTING_APRS_VHF_BEACON_FREQUENCY = "aprsVhfBeaconFrequency";
+    public static final String SETTING_APRS_UHF_BEACON_FREQUENCY = "aprsUhfBeaconFrequency";
     public static final String SETTING_APRS_ICON = "aprsIcon";
     public static final String SETTING_APRS_HISTORY_WINDOW = "aprsHistoryWindow";
     public static final String SETTING_APRS_DESTINATION_FILTER = "aprsDestinationFilter";
