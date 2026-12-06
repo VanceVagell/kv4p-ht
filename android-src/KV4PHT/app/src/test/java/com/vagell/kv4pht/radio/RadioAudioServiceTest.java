@@ -23,6 +23,7 @@ import android.os.Looper;
 import androidx.arch.core.executor.testing.InstantTaskExecutorRule;
 import androidx.lifecycle.MutableLiveData;
 import com.vagell.kv4pht.data.ChannelMemory;
+import com.vagell.kv4pht.data.PhysicalButtonSetting;
 import com.vagell.kv4pht.javAX25.ax25.Packet;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
@@ -89,6 +90,62 @@ public class RadioAudioServiceTest {
         assertSame(service, ((RadioAudioService.RadioBinder) service.onBind(new Intent())).getService());
         assertEquals(3, service.getRadioModule().getDesiredSquelch());
         assertEquals(RadioMode.STARTUP, service.getMode());
+    }
+
+    @Test public void beaconButtonRequestsOneBeaconPerPress() throws Exception {
+        AtomicInteger requests = new AtomicInteger();
+        service.setCallbacks(new RadioAudioService.RadioAudioServiceCallbacks() {
+            @Override public void beaconNowRequested() {
+                requests.incrementAndGet();
+            }
+        });
+        service.setPhysicalButtonAssignments(PhysicalButtonSetting.BEACON, PhysicalButtonSetting.PTT);
+        service.getRadioModule().updateDeviceState(Protocol.DeviceState.builder()
+            .flags(Protocol.DEVICE_STATE_PHYS_PTT_DOWN).build());
+
+        invokeService("handlePhysicalButtons", new Class<?>[]{boolean.class, boolean.class}, true, false);
+        invokeService("handlePhysicalButtons", new Class<?>[]{boolean.class, boolean.class}, false, false);
+        assertEquals(1, requests.get());
+
+        service.getRadioModule().updateDeviceState(Protocol.DeviceState.builder().flags(0).build());
+        invokeService("handlePhysicalButtons", new Class<?>[]{boolean.class, boolean.class}, false, false);
+        service.getRadioModule().updateDeviceState(Protocol.DeviceState.builder()
+            .flags(Protocol.DEVICE_STATE_PHYS_PTT_DOWN).build());
+        invokeService("handlePhysicalButtons", new Class<?>[]{boolean.class, boolean.class}, true, false);
+        assertEquals(2, requests.get());
+    }
+
+    @Test public void currentFrequencyBeaconButtonCapturesTxFrequencyAtPress() throws Exception {
+        service.setMode(RadioMode.RX);
+        service.tuneToFreq("146.5200");
+        service.setAprsVhfBeaconFrequency("150.0000");
+        AtomicReference<RadioAudioService.PositionBeaconTarget> requested = new AtomicReference<>();
+        List<String> started = new ArrayList<>();
+        service.setCallbacks(new RadioAudioService.RadioAudioServiceCallbacks() {
+            @Override public void beaconOnCurrentFrequencyRequested(
+                    RadioAudioService.PositionBeaconTarget target) {
+                requested.set(target);
+            }
+            @Override public void startingAprsBeacon(String frequency) { started.add(frequency); }
+        });
+        service.setPhysicalButtonAssignments(PhysicalButtonSetting.BEACON_CURRENT_FREQUENCY,
+            PhysicalButtonSetting.PTT);
+        service.getRadioModule().updateDeviceState(Protocol.DeviceState.builder()
+            .flags(Protocol.DEVICE_STATE_PHYS_PTT_DOWN).build());
+
+        invokeService("handlePhysicalButtons", new Class<?>[]{boolean.class, boolean.class}, true, false);
+        assertNotNull(requested.get());
+        assertTrue(service.canTransmitPositionBeacon(requested.get()));
+        assertFalse(service.canTransmitPositionBeacon());
+        assertEquals(RadioMode.RX, service.getMode());
+
+        service.tuneToFreq("150.0000");
+        assertTrue(service.canTransmitPositionBeacon(requested.get()));
+        Method perform = RadioAudioService.class.getDeclaredMethod("performPositionBeacon",
+            double.class, double.class, RadioAudioService.PositionBeaconTarget.class);
+        perform.setAccessible(true);
+        perform.invoke(service, -37.8d, 144.9d, requested.get());
+        assertEquals(List.of("146.5200"), started);
     }
 
     @Test public void frequencyInputNormalizesClampsAndFallsBackWithinSelectedBand() {

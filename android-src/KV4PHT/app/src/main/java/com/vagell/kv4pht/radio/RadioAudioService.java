@@ -84,6 +84,7 @@ import com.vagell.kv4pht.data.ChannelMemory;
 import com.vagell.kv4pht.data.AprsFeedRepository;
 import com.vagell.kv4pht.data.AprsFeedRow;
 import com.vagell.kv4pht.data.AppDatabase;
+import com.vagell.kv4pht.data.PhysicalButtonSetting;
 import com.vagell.kv4pht.data.RoomAprsRepository;
 import com.vagell.kv4pht.firmware.FirmwareUtils;
 import com.vagell.kv4pht.javAX25.ax25.Packet;
@@ -281,6 +282,9 @@ public class RadioAudioService extends Service {
     @Getter
     private @NonNull String activeFrequencyStr = "";
     private int activeMemoryId = -1;
+    private String button1Action = PhysicalButtonSetting.PTT;
+    private String button2Action = PhysicalButtonSetting.PTT;
+    private boolean physicalPttOwned;
     private int scanBaseSquelch = -1;
     private static final int DEFAULT_SCAN_SQUELCH = 7;
     private Runnable pendingScanAdvance;
@@ -345,6 +349,8 @@ public class RadioAudioService extends Service {
         default void unknownLocation() {}
         default void forcedPttStart() {}
         default void forcedPttEnd() {}
+        default void beaconNowRequested() {}
+        default void beaconOnCurrentFrequencyRequested(PositionBeaconTarget target) {}
         default void setRadioType(RadioModuleType ratioType) {}
         default void showNotification(String notificationChannelId, int notificationTypeId, String title, String message, String tapIntentName) {}
     }
@@ -951,26 +957,48 @@ public class RadioAudioService extends Service {
     }
 
     public boolean canTransmitPositionBeacon() {
+        return canTransmitPositionBeacon(configuredPositionBeaconTarget());
+    }
+
+    public boolean canTransmitPositionBeacon(PositionBeaconTarget target) {
         RadioModuleType radioType = getRadioType();
-        if (radioType != RadioModuleType.VHF && radioType != RadioModuleType.UHF) {
+        if (target == null || (radioType != RadioModuleType.VHF && radioType != RadioModuleType.UHF)) {
             return false;
         }
-
-        String beaconFrequency = selectedAprsBeaconFrequency();
-        if (CURRENT_FREQUENCY.equals(beaconFrequency)) {
-            return canTransmitOnFrequency(radioModule.getDesiredTxFrequency());
-        }
-
-        final float frequency;
-        try {
-            frequency = Float.parseFloat(beaconFrequency.trim());
-        } catch (NumberFormatException e) {
-            return false;
-        }
+        float frequency = target.txFrequencyMhz != null
+            ? target.txFrequencyMhz : radioModule.getDesiredTxFrequency();
         if (frequency < getMinRadioFreq() || frequency > getMaxRadioFreq()) {
             return false;
         }
         return canTransmitOnFrequency(frequency);
+    }
+
+    /** Captures the selected TX frequency before asynchronous permission and location work. */
+    public PositionBeaconTarget captureCurrentFrequencyBeaconTarget() {
+        return new PositionBeaconTarget(radioModule.getDesiredTxFrequency(), activeFrequencyStr);
+    }
+
+    private PositionBeaconTarget configuredPositionBeaconTarget() {
+        String beaconFrequency = selectedAprsBeaconFrequency();
+        if (CURRENT_FREQUENCY.equals(beaconFrequency)) {
+            return new PositionBeaconTarget(null, activeFrequencyStr);
+        }
+        try {
+            return new PositionBeaconTarget(Float.parseFloat(beaconFrequency.trim()), beaconFrequency);
+        } catch (NumberFormatException e) {
+            Log.w(TAG, "Skipping position beacon: invalid beacon frequency " + beaconFrequency, e);
+            return null;
+        }
+    }
+
+    public static final class PositionBeaconTarget {
+        private final Float txFrequencyMhz;
+        private final String displayFrequency;
+
+        private PositionBeaconTarget(Float txFrequencyMhz, String displayFrequency) {
+            this.txFrequencyMhz = txFrequencyMhz;
+            this.displayFrequency = displayFrequency;
+        }
     }
 
     public void tuneToFreq(String frequencyStr) {
@@ -1186,6 +1214,48 @@ public class RadioAudioService extends Service {
             Optional.ofNullable(audioTrack).ifPresent(t -> t.setVolume(0.0f));
             radioModule.pttUp();
             callbacks.txEnded();
+        }
+    }
+
+    public void setPhysicalButtonAssignments(String button1Action, String button2Action) {
+        this.button1Action = button1Action;
+        this.button2Action = button2Action;
+        handlePhysicalButtons(false, false);
+    }
+
+    private static boolean isBeaconButtonAction(String action) {
+        return PhysicalButtonSetting.BEACON.equals(action)
+            || PhysicalButtonSetting.BEACON_CURRENT_FREQUENCY.equals(action);
+    }
+
+    private void handlePhysicalButtons(boolean button1Pressed, boolean button2Pressed) {
+        boolean button1Down = radioModule.isPhysPttDown();
+        boolean button2Down = radioModule.isPhysPtt2Down();
+        radioModule.setSquelchOpenOverride(
+            (button1Down && PhysicalButtonSetting.OPEN_SQ.equals(button1Action))
+                || (button2Down && PhysicalButtonSetting.OPEN_SQ.equals(button2Action)));
+        boolean pttButtonDown = (button1Down && !PhysicalButtonSetting.OPEN_SQ.equals(button1Action)
+            && !isBeaconButtonAction(button1Action))
+            || (button2Down && !PhysicalButtonSetting.OPEN_SQ.equals(button2Action)
+            && !isBeaconButtonAction(button2Action));
+        if ((button1Pressed && PhysicalButtonSetting.BEACON.equals(button1Action))
+            || (button2Pressed && PhysicalButtonSetting.BEACON.equals(button2Action))) {
+            callbacks.beaconNowRequested();
+        }
+        if ((button1Pressed && PhysicalButtonSetting.BEACON_CURRENT_FREQUENCY.equals(button1Action))
+            || (button2Pressed && PhysicalButtonSetting.BEACON_CURRENT_FREQUENCY.equals(button2Action))) {
+            callbacks.beaconOnCurrentFrequencyRequested(captureCurrentFrequencyBeaconTarget());
+        }
+        if (pttButtonDown && !physicalPttOwned && getMode() == RadioMode.RX && isTxAllowed()) {
+            startPtt();
+            if (getMode() == RadioMode.TX) {
+                physicalPttOwned = true;
+                callbacks.forcedPttStart();
+            }
+        } else if (!pttButtonDown && physicalPttOwned) {
+            physicalPttOwned = false;
+            endPtt();
+            callbacks.forcedPttEnd();
         }
     }
 
@@ -1878,6 +1948,10 @@ public class RadioAudioService extends Service {
         waitingForHello = false;
         cancelHelloTimeout();
         abandonAudioFocus();
+        if (physicalPttOwned) {
+            physicalPttOwned = false;
+            callbacks.forcedPttEnd();
+        }
         radioModule.detachSender();
         hostToEsp32 = null;
         connectingDeviceId = null;
@@ -3142,17 +3216,11 @@ public class RadioAudioService extends Service {
             callbacks.sMeterUpdate(radioModule.getSMeterBarValue());
         }
         checkScanDueToSquelch();
-        if (radioModule.didPhysPttChange()) {
-            boolean physPttDown = radioModule.isPhysPttDown();
-            if (physPttDown) {
-                if (getMode() == RadioMode.RX && isTxAllowed()) {
-                    startPtt();
-                    callbacks.forcedPttStart();
-                }
-            } else if (getMode() == RadioMode.TX) {
-                endPtt();
-                callbacks.forcedPttEnd();
-            }
+        boolean button1Changed = radioModule.didPhysPttChange();
+        boolean button2Changed = radioModule.didPhysPtt2Change();
+        if (button1Changed || button2Changed) {
+            handlePhysicalButtons(button1Changed && radioModule.isPhysPttDown(),
+                button2Changed && radioModule.isPhysPtt2Down());
         }
     }
 
@@ -3302,6 +3370,12 @@ public class RadioAudioService extends Service {
      */
     @RequiresPermission(allOf = {Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION})
     public void sendPositionBeacon() {
+        sendPositionBeacon(configuredPositionBeaconTarget());
+    }
+
+    @RequiresPermission(allOf = {Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION})
+    public void sendPositionBeacon(PositionBeaconTarget target) {
+        if (target == null) return;
         // Beaconing while scanning is intentionally skipped.
         // The firmware can temporarily override frequency for AX.25 TX, but scan
         // updates may change desired radio state while the override is waiting for
@@ -3319,7 +3393,7 @@ public class RadioAudioService extends Service {
             Log.d(TAG, "Skipping position beacon: mode does not allow this beacon frequency.");
             return;
         }
-        if (!canTransmitPositionBeacon()) {
+        if (!canTransmitPositionBeacon(target)) {
             Log.d(TAG, "Skipping position beacon: beacon frequency is not permitted for TX.");
             return;
         }
@@ -3335,7 +3409,7 @@ public class RadioAudioService extends Service {
             .addOnSuccessListener(location -> {
                 if (location != null) {
                     updateAprsIsFilterLocation(location.getLatitude(), location.getLongitude());
-                    performPositionBeacon(location.getLatitude(), location.getLongitude());
+                    performPositionBeacon(location.getLatitude(), location.getLongitude(), target);
                 } else {
                     callbacks.unknownLocation();
                 }
@@ -3343,36 +3417,20 @@ public class RadioAudioService extends Service {
     }
 
     private void performPositionBeacon(final double latitude, final double longitude) {
-        if (!canTransmitPositionBeacon()) {
+        PositionBeaconTarget target = configuredPositionBeaconTarget();
+        if (target != null) performPositionBeacon(latitude, longitude, target);
+    }
+
+    private void performPositionBeacon(final double latitude, final double longitude,
+                                       PositionBeaconTarget target) {
+        if (!canTransmitPositionBeacon(target)) {
             Log.d(TAG, "Skipping position beacon: beacon frequency is not permitted for TX.");
             return;
         }
-        String beaconFrequencySetting = selectedAprsBeaconFrequency();
-        if (CURRENT_FREQUENCY.equals(beaconFrequencySetting)) {
-            callbacks.startingAprsBeacon(activeFrequencyStr);
-            sendPositionBeaconOnActiveChannel(latitude, longitude, activeFrequencyStr);
-            return;
-        }
-
-        final float beaconFrequency;
-        try {
-            beaconFrequency = Float.parseFloat(beaconFrequencySetting.trim());
-        } catch (NumberFormatException e) {
-            Log.w(TAG, "Skipping position beacon: invalid beacon frequency " + beaconFrequencySetting, e);
-            return;
-        }
-        callbacks.startingAprsBeacon(beaconFrequencySetting);
-        sendPositionBeaconOnSideChannel(latitude, longitude, beaconFrequency, beaconFrequencySetting);
-    }
-
-    private void sendPositionBeaconOnActiveChannel(final double latitude, final double longitude,
-                                                   final String beaconFrequency) {
-        sendPositionBeacon(latitude, longitude, null, beaconFrequency);
-    }
-
-    private void sendPositionBeaconOnSideChannel(final double latitude, final double longitude,
-                                                 final float txFrequency, final String beaconFrequency) {
-        sendPositionBeacon(latitude, longitude, txFrequency, beaconFrequency);
+        String displayFrequency = target.txFrequencyMhz == null
+            ? activeFrequencyStr : target.displayFrequency;
+        callbacks.startingAprsBeacon(displayFrequency);
+        sendPositionBeacon(latitude, longitude, target.txFrequencyMhz, displayFrequency);
     }
 
     /**
