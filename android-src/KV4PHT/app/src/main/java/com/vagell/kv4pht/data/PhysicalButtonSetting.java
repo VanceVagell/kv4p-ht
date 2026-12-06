@@ -6,7 +6,6 @@ public final class PhysicalButtonSetting {
     public static final String OPEN_SQ = "OPEN_SQ";
     public static final String PTT = "PTT";
     public static final String BEACON = "BEACON";
-    public static final String BEACON_CURRENT_FREQUENCY = "BEACON_CURRENT_FREQUENCY";
 
     private PhysicalButtonSetting() { }
 }

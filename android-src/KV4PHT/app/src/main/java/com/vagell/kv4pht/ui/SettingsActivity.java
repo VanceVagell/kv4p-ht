@@ -498,8 +498,7 @@ public class SettingsActivity extends AppCompatActivity {
         List<String> actions = List.of(
             getString(R.string.physical_button_ptt),
             getString(R.string.physical_button_open_sq),
-            getString(R.string.physical_button_beacon),
-            getString(R.string.physical_button_beacon_current_frequency));
+            getString(R.string.physical_button_beacon));
         setDropdownOptions(R.id.physicalButton1Action, actions);
         setDropdownOptions(R.id.physicalButton2Action, actions);
     }
@@ -510,8 +509,6 @@ public class SettingsActivity extends AppCompatActivity {
             label = R.string.physical_button_open_sq;
         } else if (PhysicalButtonSetting.BEACON.equals(action)) {
             label = R.string.physical_button_beacon;
-        } else if (PhysicalButtonSetting.BEACON_CURRENT_FREQUENCY.equals(action)) {
-            label = R.string.physical_button_beacon_current_frequency;
         }
         this.<AutoCompleteTextView>findViewById(id).setText(
             getString(label), false);
@@ -524,8 +521,6 @@ public class SettingsActivity extends AppCompatActivity {
                 action = PhysicalButtonSetting.OPEN_SQ;
             } else if (position == 2) {
                 action = PhysicalButtonSetting.BEACON;
-            } else if (position == 3) {
-                action = PhysicalButtonSetting.BEACON_CURRENT_FREQUENCY;
             }
             saveAppSettingAsync(setting, action);
         });

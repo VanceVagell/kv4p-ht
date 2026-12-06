@@ -109,23 +109,4 @@ public class MainActivityTest {
         activity.singleBeaconButtonClicked(null);
         assertTrue(sent[0]);
     }
-
-    @Test public void currentFrequencyBeaconActionUsesCapturedTarget() throws Exception {
-        MainActivity activity = Robolectric.buildActivity(MainActivity.class).get();
-        activity.setContentView(R.layout.activity_main);
-        Shadows.shadowOf(activity.getApplication()).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION);
-        Field callsign = MainActivity.class.getDeclaredField("callsign");
-        callsign.setAccessible(true);
-        callsign.set(activity, "VK3TEST");
-        boolean[] sent = {false};
-        Field service = MainActivity.class.getDeclaredField("radioAudioService");
-        service.setAccessible(true);
-        service.set(activity, new RadioAudioService() {
-            @Override public boolean canTransmitPositionBeacon(PositionBeaconTarget target) { return true; }
-            @Override public void sendPositionBeacon(PositionBeaconTarget target) { sent[0] = true; }
-        });
-
-        activity.singleBeaconOnCurrentFrequencyButtonClicked(null);
-        assertTrue(sent[0]);
-    }
 }
