@@ -66,11 +66,6 @@ Kv4pBleKissStream bleKissStream(bleKissConfig());
 bool bluetoothStarted = false;
 bool bluetoothProtocolConnected = false;
 bool bleKissProtocolConnected = false;
-// Latched once any host frame arrives on USB. On UART-bridged ESP32 boards
-// there is no way to observe the USB cable or port-open state, so the first
-// complete frame from the host is the earliest reliable proof that USB is
-// connected. Once latched, BLE stays disabled until the next power cycle.
-bool usbHostConnected = false;
 KissParser bluetoothParser(protocolBtSession, &handleCommands, &handleAx25Data,
   &handleKissParameter);
 KissParser bleKissParser(protocolBleSession, &handleCommands, &handleAx25Data,
@@ -681,16 +676,6 @@ void deviceStateLoop() {
   END_EVERY_N_MILLISECONDS();
 }
 
-void usbHostLoop() {
-  if (usbHostConnected || !protocolUsbSession.hostActivitySeen) {
-    return;
-  }
-
-  usbHostConnected = true;
-  _LOGI("USB host connected; disabling BLE advertising");
-  bleKissStream.setUsbHostConnected(true);
-}
-
 void bluetoothLoop() {
   if (!bluetoothStarted) {
     return;
@@ -762,7 +747,6 @@ void loop() {
   ledLoop();
   buttonsLoop();
   protocolLoop();
-  usbHostLoop();
   bluetoothLoop();
   bleKissLoop();
   rxAudioLoop();
