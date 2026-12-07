@@ -57,6 +57,47 @@ public class ProtocolKissTest {
     }
 
     @Test
+    public void stalledKissAndVendorFramesDoNotBlockLastWill() throws Exception {
+        List<byte[]> frames = Collections.synchronizedList(new ArrayList<>());
+        Protocol.Sender sender = new Protocol.Sender(frames::add, true);
+        sender.setFlowControlWindow(0);
+        Thread kissWriter = new Thread(() -> sender.txAx25(new byte[]{1, 2, 3}));
+        Thread vendorWriter = new Thread(() -> sender.txDigital(new byte[]{1, 2, 3}));
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        kissWriter.start();
+        vendorWriter.start();
+        try {
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(1);
+            while ((kissWriter.getState() != Thread.State.WAITING
+                    || vendorWriter.getState() != Thread.State.WAITING)
+                    && System.nanoTime() < deadline) {
+                Thread.yield();
+            }
+            assertEquals(Thread.State.WAITING, kissWriter.getState());
+            assertEquals(Thread.State.WAITING, vendorWriter.getState());
+
+            Future<?> lastWill = executor.submit(() -> sender.sendLastWillState(
+                Protocol.HostDesiredState.builder().sequence(2).build()));
+            lastWill.get(1, TimeUnit.SECONDS);
+            assertEquals(1, frames.size());
+
+            sender.enlargeFlowControlWindow(1024);
+            kissWriter.join(1000);
+            vendorWriter.join(1000);
+            assertFalse(kissWriter.isAlive());
+            assertFalse(vendorWriter.isAlive());
+            assertEquals(3, frames.size());
+        } finally {
+            sender.enlargeFlowControlWindow(1024);
+            kissWriter.interrupt();
+            vendorWriter.interrupt();
+            kissWriter.join(1000);
+            vendorWriter.join(1000);
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
     public void stalledFlowControlDoesNotBlockPttOrDeviceStateIndefinitely() throws Exception {
         List<byte[]> frames = new ArrayList<>();
         Protocol.Sender sender = new Protocol.Sender(frames::add, true);

@@ -405,14 +405,22 @@ public final class Protocol {
             this.flowControlEnabled = flowControlEnabled;
         }
 
-        private synchronized void sendKissFrame(int kissCommand, byte[] payload, int len) {
-            int frameSize = encodeKissFrame(kissCommand, payload, len);
-            writeEncodedFrame(frameSize, 0);
+        private void sendKissFrame(int kissCommand, byte[] payload, int len) {
+            byte[] frame;
+            synchronized (this) {
+                int frameSize = encodeKissFrame(kissCommand, payload, len);
+                frame = Arrays.copyOf(kissEncodeBuffer, frameSize);
+            }
+            writeEncodedFrame(frame, 0);
         }
 
-        private synchronized void sendKv4pVendorFrame(SndCommand commandType, byte[] param, int len) {
-            int frameSize = encodeKv4pVendorFrame(commandType.getValue(), param, len);
-            writeEncodedFrame(frameSize, 0);
+        private void sendKv4pVendorFrame(SndCommand commandType, byte[] param, int len) {
+            byte[] frame;
+            synchronized (this) {
+                int frameSize = encodeKv4pVendorFrame(commandType.getValue(), param, len);
+                frame = Arrays.copyOf(kissEncodeBuffer, frameSize);
+            }
+            writeEncodedFrame(frame, 0);
         }
 
         private void sendKissDataFrame(byte[] ax25Bytes) {
@@ -527,10 +535,6 @@ public final class Protocol {
         private int endKissFrame(int pos) {
             kissEncodeBuffer[pos++] = (byte) KISS_FEND;
             return pos;
-        }
-
-        private void writeEncodedFrame(int frameSize, long maxWaitMs) {
-            writeEncodedFrame(Arrays.copyOf(kissEncodeBuffer, frameSize), maxWaitMs);
         }
 
         private void writeEncodedFrame(byte[] frame, long maxWaitMs) {
