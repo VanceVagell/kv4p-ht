@@ -35,6 +35,12 @@ public class RadioModuleController {
     }
 
     private static final int MAX_DESIRED_STATE_RETRIES = 3;
+    private static final int DISCONNECT_FLAGS =
+        Protocol.HOST_STATE_EXCLUSIVE_ACCESS
+            | Protocol.HOST_STATE_RX_AUDIO_OPEN
+            | Protocol.HOST_STATE_PTT_REQUESTED
+            | Protocol.HOST_STATE_SQ_OPEN_OVERRIDE
+            | Protocol.HOST_STATE_ENABLE_STATUS_REPORTS;
     private static final int DESIRED_DEVICE_FLAGS_MASK =
         Protocol.HOST_STATE_RADIO_CONFIG_VALID
             | Protocol.HOST_STATE_PTT_REQUESTED
@@ -50,6 +56,7 @@ public class RadioModuleController {
             | Protocol.HOST_STATE_SQ_OPEN_OVERRIDE;
     private static final int SESSION_FLAGS_MASK =
         Protocol.HOST_STATE_RX_AUDIO_OPEN
+            | Protocol.HOST_STATE_EXCLUSIVE_ACCESS
             | Protocol.HOST_STATE_ENABLE_STATUS_REPORTS
             | Protocol.HOST_STATE_SQ_OPEN_OVERRIDE;
     private static final int DEFAULT_DESIRED_FLAGS =
@@ -92,7 +99,7 @@ public class RadioModuleController {
     synchronized void detachSender() {
         sender = null;
         transportReady = false;
-        desiredState = desiredState.withFlags(desiredState.getFlags() & ~Protocol.HOST_STATE_SQ_OPEN_OVERRIDE);
+        desiredState = desiredState.withFlags(desiredState.getFlags() & ~DISCONNECT_FLAGS);
         lastDesiredStateSent = null;
         lastDeviceState = null;
         firmwareVersion = null;
@@ -124,6 +131,19 @@ public class RadioModuleController {
 
     synchronized void pttUp() {
         setDesiredFlag(Protocol.HOST_STATE_PTT_REQUESTED, false);
+    }
+
+    public synchronized void setExclusiveAccess(boolean enabled) {
+        setDesiredFlag(Protocol.HOST_STATE_EXCLUSIVE_ACCESS, enabled);
+    }
+
+    synchronized void sendLastWillState() {
+        desiredState = desiredState.withFlags(desiredState.getFlags() & ~DISCONNECT_FLAGS);
+        if (sender != null && transportReady) {
+            desiredState = desiredState.withSequence(desiredState.getSequence() + 1);
+            lastDesiredStateSent = desiredState;
+            sender.sendLastWillState(desiredState);
+        }
     }
 
     public synchronized void beginUpdate() {

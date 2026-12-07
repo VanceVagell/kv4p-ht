@@ -43,6 +43,61 @@ import java.util.concurrent.TimeUnit;
 public class ProtocolKissTest {
 
     @Test
+    public void lastWillBypassesExhaustedWindowAndDropsPendingState() {
+        List<byte[]> frames = new ArrayList<>();
+        Protocol.Sender sender = new Protocol.Sender(frames::add, true);
+        sender.setFlowControlWindow(0);
+        sender.sendDesiredState(Protocol.HostDesiredState.builder().sequence(1).build());
+
+        sender.sendLastWillState(Protocol.HostDesiredState.builder().sequence(2).build());
+        assertEquals(1, frames.size());
+
+        sender.enlargeFlowControlWindow(1024);
+        assertEquals(1, frames.size());
+    }
+
+    @Test
+    public void stalledKissAndVendorFramesDoNotBlockLastWill() throws Exception {
+        List<byte[]> frames = Collections.synchronizedList(new ArrayList<>());
+        Protocol.Sender sender = new Protocol.Sender(frames::add, true);
+        sender.setFlowControlWindow(0);
+        Thread kissWriter = new Thread(() -> sender.txAx25(new byte[]{1, 2, 3}));
+        Thread vendorWriter = new Thread(() -> sender.txDigital(new byte[]{1, 2, 3}));
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        kissWriter.start();
+        vendorWriter.start();
+        try {
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(1);
+            while ((kissWriter.getState() != Thread.State.WAITING
+                    || vendorWriter.getState() != Thread.State.WAITING)
+                    && System.nanoTime() < deadline) {
+                Thread.yield();
+            }
+            assertEquals(Thread.State.WAITING, kissWriter.getState());
+            assertEquals(Thread.State.WAITING, vendorWriter.getState());
+
+            Future<?> lastWill = executor.submit(() -> sender.sendLastWillState(
+                Protocol.HostDesiredState.builder().sequence(2).build()));
+            lastWill.get(1, TimeUnit.SECONDS);
+            assertEquals(1, frames.size());
+
+            sender.enlargeFlowControlWindow(1024);
+            kissWriter.join(1000);
+            vendorWriter.join(1000);
+            assertFalse(kissWriter.isAlive());
+            assertFalse(vendorWriter.isAlive());
+            assertEquals(3, frames.size());
+        } finally {
+            sender.enlargeFlowControlWindow(1024);
+            kissWriter.interrupt();
+            vendorWriter.interrupt();
+            kissWriter.join(1000);
+            vendorWriter.join(1000);
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
     public void stalledFlowControlDoesNotBlockPttOrDeviceStateIndefinitely() throws Exception {
         List<byte[]> frames = new ArrayList<>();
         Protocol.Sender sender = new Protocol.Sender(frames::add, true);
@@ -511,6 +566,23 @@ public class ProtocolKissTest {
         assertTrue(parsed.get().isHasDeviceIdentity());
         assertTrue(parsed.get().isHasNvsStatus());
         assertTrue(parsed.get().isNvsMissing());
+    }
+
+    @Test
+    public void busyHelloVersionHasZeroFrequencyRange() {
+        ByteBuffer payload = ByteBuffer.allocate(17).order(ByteOrder.LITTLE_ENDIAN);
+        payload.putShort((short) 19);
+        payload.put((byte) 'b');
+        payload.putInt(2048);
+        payload.put((byte) 0);
+        payload.putFloat(0.0f);
+        payload.putFloat(0.0f);
+        payload.put((byte) 0);
+
+        Protocol.FirmwareVersion parsed = Protocol.FirmwareVersion.from(payload, 0, payload.capacity()).get();
+        assertEquals(Protocol.RadioStatus.RADIO_STATUS_BUSY, parsed.getRadioModuleStatus());
+        assertEquals(0.0f, parsed.getMinRadioFreq(), 0.0f);
+        assertEquals(0.0f, parsed.getMaxRadioFreq(), 0.0f);
     }
 
     @Test
@@ -1117,6 +1189,31 @@ public class ProtocolKissTest {
     }
 
     @Test
+    public void lastWillClearsExclusiveAndTransientRadioState() {
+        CapturingSender sender = new CapturingSender();
+        RadioModuleController controller = new RadioModuleController();
+        controller.attachSender(sender);
+        controller.markTransportReady();
+        controller.setTxAllowed(true);
+        controller.setExclusiveAccess(true);
+        controller.openAudio();
+        controller.pttDown();
+
+        int beforeLastWill = sender.sentStates.size();
+        controller.sendLastWillState();
+
+        assertEquals(beforeLastWill + 1, sender.sentStates.size());
+        Protocol.HostDesiredState lastWill = sender.sentStates.get(beforeLastWill);
+        int cleared = Protocol.HOST_STATE_EXCLUSIVE_ACCESS
+            | Protocol.HOST_STATE_RX_AUDIO_OPEN
+            | Protocol.HOST_STATE_PTT_REQUESTED
+            | Protocol.HOST_STATE_SQ_OPEN_OVERRIDE
+            | Protocol.HOST_STATE_ENABLE_STATUS_REPORTS;
+        assertEquals(0, lastWill.getFlags() & cleared);
+        assertNotEquals(0, lastWill.getFlags() & Protocol.HOST_STATE_TX_ALLOWED);
+    }
+
+    @Test
     public void closeAudioDisablesStatusReportsUntilAudioReopens() {
         CapturingSender sender = new CapturingSender();
         RadioModuleController controller = new RadioModuleController();
@@ -1277,6 +1374,11 @@ public class ProtocolKissTest {
 
         @Override
         public void sendDesiredState(@NonNull Protocol.HostDesiredState state) {
+            sentStates.add(state);
+        }
+
+        @Override
+        public void sendLastWillState(@NonNull Protocol.HostDesiredState state) {
             sentStates.add(state);
         }
     }

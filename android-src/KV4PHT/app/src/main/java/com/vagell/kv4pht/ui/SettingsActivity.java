@@ -104,6 +104,7 @@ public class SettingsActivity extends AppCompatActivity {
     private boolean initialEmphasis = false;
     private boolean initialHighpass = false;
     private boolean initialLowpass = false;
+    private boolean initialExclusiveAccess = true;
 
     private final ServiceConnection serviceConnection = new ServiceConnection() {
         @Override
@@ -133,6 +134,15 @@ public class SettingsActivity extends AppCompatActivity {
         initialLowpass = getIntent().getBooleanExtra(EXTRA_FILTER_LOW, false);
 
         setContentView(R.layout.activity_settings);
+        initialExclusiveAccess = getSharedPreferences(RadioAudioService.ACCESS_PREFERENCES, MODE_PRIVATE)
+            .getBoolean(RadioAudioService.PREF_EXCLUSIVE_ACCESS, true);
+        Switch shareRadioSwitch = findViewById(R.id.shareRadioSwitch);
+        shareRadioSwitch.setChecked(!initialExclusiveAccess);
+        shareRadioSwitch.setOnCheckedChangeListener((buttonView, checked) -> {
+            if (radioAudioService != null && radioAudioService.isRadioConnected()) {
+                radioAudioService.getRadioModule().setExclusiveAccess(!checked);
+            }
+        });
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         populateOriginalValues(() -> {
             attachListeners();
@@ -179,6 +189,7 @@ public class SettingsActivity extends AppCompatActivity {
             try {
                 radioAudioService.getRadioModule().setSquelch(initialSquelch);
                 radioAudioService.getRadioModule().setFilters(initialEmphasis, initialHighpass, initialLowpass);
+                radioAudioService.getRadioModule().setExclusiveAccess(initialExclusiveAccess);
             } finally {
                 radioAudioService.getRadioModule().endUpdate();
             }
@@ -447,6 +458,9 @@ public class SettingsActivity extends AppCompatActivity {
 
     public void doneButtonClicked(View view) { // NOSONAR S1172: XML onClick signature requires View.
         doneClicked = true;
+        getSharedPreferences(RadioAudioService.ACCESS_PREFERENCES, MODE_PRIVATE).edit()
+            .putBoolean(RadioAudioService.PREF_EXCLUSIVE_ACCESS,
+                !this.<Switch>findViewById(R.id.shareRadioSwitch).isChecked()).apply();
         Intent data = new Intent()
             .putExtra(EXTRA_RF_POWER_HIGH, isHighPowerSelected())
             .putExtra(EXTRA_FREEDV_2400B_ENABLED, isFreeDv2400bSelected())

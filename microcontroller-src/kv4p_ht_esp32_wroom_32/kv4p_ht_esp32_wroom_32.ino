@@ -36,15 +36,6 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 const uint16_t FIRMWARE_VER = 18;
 
-// Production firmware disables BLE KISS once a USB host starts talking (USB
-// takes precedence over BLE). Developer builds can keep BLE enabled alongside
-// USB by compiling with -DKV4P_ALLOW_BLE_WITH_USB=1, for example by adding
-// that flag to build_flags in platformio.ini or passing it via the
-// PLATFORMIO_BUILD_FLAGS environment variable.
-#ifndef KV4P_ALLOW_BLE_WITH_USB
-#define KV4P_ALLOW_BLE_WITH_USB 0
-#endif
-
 const uint32_t RSSI_REPORT_INTERVAL_MS = 100;
 const uint32_t DEVICE_STATE_REPORT_INTERVAL_MS = 500;
 const uint16_t USB_BUFFER_SIZE = 1024*2;
@@ -75,13 +66,6 @@ Kv4pBleKissStream bleKissStream(bleKissConfig());
 bool bluetoothStarted = false;
 bool bluetoothProtocolConnected = false;
 bool bleKissProtocolConnected = false;
-#if !KV4P_ALLOW_BLE_WITH_USB
-// Latched once any host frame arrives on USB. On UART-bridged ESP32 boards
-// there is no way to observe the USB cable or port-open state, so the first
-// complete frame from the host is the earliest reliable proof that USB is
-// connected. Once latched, BLE stays disabled until the next power cycle.
-bool usbHostConnected = false;
-#endif
 KissParser bluetoothParser(protocolBtSession, &handleCommands, &handleAx25Data,
   &handleKissParameter);
 KissParser bleKissParser(protocolBleSession, &handleCommands, &handleAx25Data,
@@ -221,7 +205,8 @@ bool freeDv2400bEnabled() {
 
 uint16_t deviceStateFlags(uint16_t sessionFlags) {
   uint16_t flags = desiredState.flags;
-  flags |= sessionFlags & HOST_STATE_SESSION_FLAG_MASK;
+  // Bit 8 is a host-only access request; DeviceState uses it for physical PTT.
+  flags |= sessionFlags & (HOST_STATE_SESSION_FLAG_MASK & ~HOST_STATE_EXCLUSIVE_ACCESS);
   if (isPhysPtt1Down) {
     flags |= DEVICE_STATE_PHYS_PTT_DOWN;
   }
@@ -269,15 +254,15 @@ DeviceState currentDeviceState(uint16_t sessionFlags = 0) {
 
 void sendCurrentDeviceState() {
   bool sent = false;
-  if (protocolSessionConnected(protocolUsbSession) && (protocolUsbSession.flags & HOST_STATE_ENABLE_STATUS_REPORTS)) {
+  if (protocolSessionConnected(protocolUsbSession) && protocolSessionMayControl(protocolUsbSession) && (protocolUsbSession.flags & HOST_STATE_ENABLE_STATUS_REPORTS)) {
     sendDeviceState(*protocolUsbSession.stream, currentDeviceState(protocolUsbSession.flags));
     sent = true;
   }
-  if (protocolHasBtSession() && (protocolBtSession.flags & HOST_STATE_ENABLE_STATUS_REPORTS)) {
+  if (protocolHasBtSession() && protocolSessionMayControl(protocolBtSession) && (protocolBtSession.flags & HOST_STATE_ENABLE_STATUS_REPORTS)) {
     sendDeviceState(*protocolBtSession.stream, currentDeviceState(protocolBtSession.flags));
     sent = true;
   }
-  if (protocolHasBleSession() && (protocolBleSession.flags & HOST_STATE_ENABLE_STATUS_REPORTS)) {
+  if (protocolHasBleSession() && protocolSessionMayControl(protocolBleSession) && (protocolBleSession.flags & HOST_STATE_ENABLE_STATUS_REPORTS)) {
     sendDeviceState(*protocolBleSession.stream, currentDeviceState(protocolBleSession.flags));
     sent = true;
   }
@@ -479,7 +464,30 @@ void initRadio(bool isHigh) {
   }
 }
 
+void sendBusyHello(ProtocolSession &session) {
+  if (session.busyReported) return;
+  session.busyReported = true;
+  DeviceState state = currentDeviceState(0);
+  state.radioModuleStatus = RADIO_MODULE_BUSY;
+  sendHello(session, FIRMWARE_VER, RADIO_MODULE_BUSY, hw.rfModuleType, 0.0f, 0.0f,
+            getFirmwareFeatures(), state);
+}
+
+void releaseSessionAccess(ProtocolSession &session) {
+  bool wasOwner = exclusiveOwner == &session;
+  protocolReleaseExclusiveAccess(session);
+  if (wasOwner) {
+    protocolUsbSession.busyReported = false;
+    protocolBtSession.busyReported = false;
+    protocolBleSession.busyReported = false;
+  }
+}
+
 void handleCommands(ProtocolSession &session, RcvCommand command, uint8_t *params, size_t param_len) {
+  if (!protocolSessionMayControl(session)) {
+    sendBusyHello(session);
+    return;
+  }
   switch (command) {
     case COMMAND_HOST_TX_AUDIO:
       if (mode == MODE_TX && !freeDv2400bEnabled()) {
@@ -500,6 +508,17 @@ void handleCommands(ProtocolSession &session, RcvCommand command, uint8_t *param
       if (param_len == sizeof(HostDesiredState)) {
         HostDesiredState incomingState;
         memcpy(&incomingState, params, sizeof(HostDesiredState));
+        bool newlyExclusive = false;
+        if (incomingState.flags & HOST_STATE_EXCLUSIVE_ACCESS) {
+          newlyExclusive = protocolClaimExclusiveAccess(session);
+          if (newlyExclusive) {
+            if (&session != &protocolUsbSession && protocolUsbSession.hostActivitySeen) sendBusyHello(protocolUsbSession);
+            if (&session != &protocolBtSession && protocolHasBtSession()) sendBusyHello(protocolBtSession);
+            if (&session != &protocolBleSession && protocolHasBleSession()) sendBusyHello(protocolBleSession);
+          }
+        } else {
+          releaseSessionAccess(session);
+        }
         uint16_t oldSessionFlags = session.flags;
         session.flags = incomingState.flags & HOST_STATE_SESSION_FLAG_MASK;
         bool sessionFlagsChanged = oldSessionFlags != session.flags;
@@ -520,7 +539,7 @@ void handleCommands(ProtocolSession &session, RcvCommand command, uint8_t *param
                 : !softSquelchEffect.isSoftOpen();
           }
         }
-        if (sessionFlagsChanged || globalStateChanged) {
+        if (newlyExclusive || sessionFlagsChanged || globalStateChanged) {
           reconcileDesiredState();
         }
         esp_task_wdt_reset();
@@ -696,19 +715,11 @@ void deviceStateLoop() {
 }
 
 void usbHostLoop() {
-#if KV4P_ALLOW_BLE_WITH_USB
-  // Developer build: never latch USB ownership, so BLE keeps advertising and
-  // accepts clients even while a USB host is connected.
-  return;
-#else
-  if (usbHostConnected || !protocolUsbSession.hostActivitySeen) {
-    return;
+  if (protocolUsbSession.hostActivitySeen && !protocolSessionMayControl(protocolUsbSession)) {
+    sendBusyHello(protocolUsbSession);
+  } else {
+    protocolUsbSession.busyReported = false;
   }
-
-  usbHostConnected = true;
-  _LOGI("USB host connected; disabling BLE advertising");
-  bleKissStream.setUsbHostConnected(true);
-#endif
 }
 
 void bluetoothLoop() {
@@ -720,12 +731,17 @@ void bluetoothLoop() {
   if (connected && !bluetoothProtocolConnected) {
     bluetoothProtocolConnected = true;
     protocolBtSession.connected = true;
+    protocolBtSession.busyReported = false;
     bluetoothParser.reset();
-    sendHello(protocolBtSession, FIRMWARE_VER, radioModuleStatus, hw.rfModuleType, moduleMinRadioFreq(), moduleMaxRadioFreq(), getFirmwareFeatures(), currentDeviceState(protocolBtSession.flags));
+    if (protocolSessionMayControl(protocolBtSession))
+      sendHello(protocolBtSession, FIRMWARE_VER, radioModuleStatus, hw.rfModuleType, moduleMinRadioFreq(), moduleMaxRadioFreq(), getFirmwareFeatures(), currentDeviceState(protocolBtSession.flags));
+    else sendBusyHello(protocolBtSession);
     sendDeviceIdentity(*protocolBtSession.stream, bluetoothDeviceId(), bleKissDeviceName);
   } else if (!connected && bluetoothProtocolConnected) {
     bluetoothProtocolConnected = false;
     protocolBtSession.connected = false;
+    protocolBtSession.busyReported = false;
+    releaseSessionAccess(protocolBtSession);
     uint16_t oldSessionFlags = protocolBtSession.flags;
     protocolBtSession.flags = 0;
     bluetoothParser.reset();
@@ -744,8 +760,11 @@ void bleKissLoop() {
   bool connected = bleKissStream.isConnected();
   bool protocolReady = bleKissStream.canSend();
   if (protocolReady && !bleKissProtocolConnected) {
+    protocolBleSession.busyReported = false;
     bleKissParser.reset();
-    sendHello(protocolBleSession, FIRMWARE_VER, radioModuleStatus, hw.rfModuleType, moduleMinRadioFreq(), moduleMaxRadioFreq(), getFirmwareFeatures(), currentDeviceState(protocolBleSession.flags));
+    if (protocolSessionMayControl(protocolBleSession))
+      sendHello(protocolBleSession, FIRMWARE_VER, radioModuleStatus, hw.rfModuleType, moduleMinRadioFreq(), moduleMaxRadioFreq(), getFirmwareFeatures(), currentDeviceState(protocolBleSession.flags));
+    else sendBusyHello(protocolBleSession);
     sendDeviceIdentity(*protocolBleSession.stream, bluetoothDeviceId(), bleKissDeviceName);
     bleKissProtocolConnected = true;
     protocolBleSession.connected = true;
@@ -753,6 +772,8 @@ void bleKissLoop() {
   } else if ((!connected || !protocolReady) && bleKissProtocolConnected) {
     bleKissProtocolConnected = false;
     protocolBleSession.connected = false;
+    protocolBleSession.busyReported = false;
+    releaseSessionAccess(protocolBleSession);
     uint16_t oldSessionFlags = protocolBleSession.flags;
     protocolBleSession.flags = 0;
     bleKissParser.reset();

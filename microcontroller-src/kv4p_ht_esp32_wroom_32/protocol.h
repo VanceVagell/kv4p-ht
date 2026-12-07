@@ -102,6 +102,7 @@ static constexpr size_t DEVICE_IDENTITY_MAX_NAME_LEN = 24;
 #define HOST_STATE_FILTER_PRE         (1 << 5)
 #define HOST_STATE_FILTER_HIGH        (1 << 6)
 #define HOST_STATE_FILTER_LOW         (1 << 7)
+#define HOST_STATE_EXCLUSIVE_ACCESS   (1 << 8)
 #define HOST_STATE_TX_ALLOWED         (1 << 11)
 #define HOST_STATE_ENABLE_STATUS_REPORTS (1 << 12)
 #define HOST_STATE_FREEDV_2400B       (1 << 13)
@@ -125,6 +126,7 @@ static constexpr size_t DEVICE_IDENTITY_MAX_NAME_LEN = 24;
 
 static constexpr uint16_t HOST_STATE_SESSION_FLAG_MASK =
   HOST_STATE_RX_AUDIO_OPEN
+  | HOST_STATE_EXCLUSIVE_ACCESS
   | HOST_STATE_ENABLE_STATUS_REPORTS
   | HOST_STATE_SQ_OPEN_OVERRIDE;
 
@@ -148,7 +150,22 @@ struct ProtocolSession {
   // firmware uses this to detect that a USB host is actively connected (which
   // is not otherwise observable on UART-bridged boards).
   bool hostActivitySeen;
+  bool busyReported;
 };
+
+// Exclusivity belongs to the requesting transport, not the global radio state.
+// USB has no detectable disconnect on UART-bridged boards and must release it
+// explicitly (or on reboot).
+ProtocolSession *exclusiveOwner = nullptr;
+
+bool protocolSessionMayControl(const ProtocolSession &session) {
+  return exclusiveOwner == nullptr || exclusiveOwner == &session;
+}
+
+void protocolReleaseExclusiveAccess(ProtocolSession &session) {
+  if (exclusiveOwner == &session) exclusiveOwner = nullptr;
+  session.flags &= ~HOST_STATE_EXCLUSIVE_ACCESS;
+}
 
 bool protocolSessionConnected(const ProtocolSession &session) {
   return session.stream != nullptr && session.connected;
@@ -173,6 +190,18 @@ ProtocolSession protocolBleSession = {
   .windowSize = 0,
 };
 
+bool protocolClaimExclusiveAccess(ProtocolSession &session) {
+  if (exclusiveOwner != nullptr) return false;
+  exclusiveOwner = &session;
+  // A displaced USB host cannot be observed disconnecting on UART-bridged
+  // boards. Drop every other session's transient requests now so they cannot
+  // become active again when this owner releases access.
+  if (&session != &protocolUsbSession) protocolUsbSession.flags = 0;
+  if (&session != &protocolBtSession) protocolBtSession.flags = 0;
+  if (&session != &protocolBleSession) protocolBleSession.flags = 0;
+  return true;
+}
+
 bool protocolHasBtSession() {
   return protocolSessionConnected(protocolBtSession);
 }
@@ -182,9 +211,9 @@ bool protocolHasBleSession() {
 }
 
 bool protocolAnySessionFlag(uint16_t flag) {
-  return (protocolSessionConnected(protocolUsbSession) && (protocolUsbSession.flags & flag))
-    || (protocolHasBtSession() && (protocolBtSession.flags & flag))
-    || (protocolHasBleSession() && (protocolBleSession.flags & flag));
+  return (protocolSessionConnected(protocolUsbSession) && protocolSessionMayControl(protocolUsbSession) && (protocolUsbSession.flags & flag))
+    || (protocolHasBtSession() && protocolSessionMayControl(protocolBtSession) && (protocolBtSession.flags & flag))
+    || (protocolHasBleSession() && protocolSessionMayControl(protocolBleSession) && (protocolBleSession.flags & flag));
 }
 
 enum DeviceMode : uint8_t {
@@ -316,11 +345,11 @@ void inline sendKissDataFrame(Stream &out, const uint8_t *ax25, size_t len) {
 }
 
 void inline sendKissDataFrame(const uint8_t *ax25, size_t len) {
-  sendKissDataFrame(Serial, ax25, len);
-  if (protocolHasBtSession()) {
+  if (protocolSessionMayControl(protocolUsbSession)) sendKissDataFrame(Serial, ax25, len);
+  if (protocolHasBtSession() && protocolSessionMayControl(protocolBtSession)) {
     sendKissDataFrame(*protocolBtSession.stream, ax25, len);
   }
-  if (protocolHasBleSession()) {
+  if (protocolHasBleSession() && protocolSessionMayControl(protocolBleSession)) {
     sendKissDataFrame(*protocolBleSession.stream, ax25, len);
   }
 }
@@ -400,37 +429,37 @@ void inline sendDeviceState(Stream &out, const DeviceState &state) {
 }
 
 void inline sendDeviceState(const DeviceState &state) {
-  sendDeviceState(Serial, state);
-  if (protocolHasBtSession()) {
+  if (protocolSessionMayControl(protocolUsbSession)) sendDeviceState(Serial, state);
+  if (protocolHasBtSession() && protocolSessionMayControl(protocolBtSession)) {
     sendDeviceState(*protocolBtSession.stream, state);
   }
-  if (protocolHasBleSession()) {
+  if (protocolHasBleSession() && protocolSessionMayControl(protocolBleSession)) {
     sendDeviceState(*protocolBleSession.stream, state);
   }
 }
 
 void inline sendAudio(const uint8_t *data, size_t len) {
   if (freeDv2400bEnabled()) return;
-  if (protocolSessionConnected(protocolUsbSession) && (protocolUsbSession.flags & HOST_STATE_RX_AUDIO_OPEN)) {
+  if (protocolSessionConnected(protocolUsbSession) && protocolSessionMayControl(protocolUsbSession) && (protocolUsbSession.flags & HOST_STATE_RX_AUDIO_OPEN)) {
     sendKv4pVendorFrame(*protocolUsbSession.stream, COMMAND_RX_AUDIO, data, len);
   }
-  if (protocolHasBtSession() && (protocolBtSession.flags & HOST_STATE_RX_AUDIO_OPEN)) {
+  if (protocolHasBtSession() && protocolSessionMayControl(protocolBtSession) && (protocolBtSession.flags & HOST_STATE_RX_AUDIO_OPEN)) {
     sendKv4pVendorFrame(*protocolBtSession.stream, COMMAND_RX_AUDIO, data, len);
   }
-  if (protocolHasBleSession() && (protocolBleSession.flags & HOST_STATE_RX_AUDIO_OPEN)) {
+  if (protocolHasBleSession() && protocolSessionMayControl(protocolBleSession) && (protocolBleSession.flags & HOST_STATE_RX_AUDIO_OPEN)) {
     sendKv4pVendorFrame(*protocolBleSession.stream, COMMAND_RX_AUDIO, data, len);
   }
 }
 
 void inline sendDigitalFrame(const uint8_t *data, size_t len) {
   if (!freeDv2400bEnabled() || len != 7) return;
-  if (protocolSessionConnected(protocolUsbSession) && (protocolUsbSession.flags & HOST_STATE_RX_AUDIO_OPEN)) {
+  if (protocolSessionConnected(protocolUsbSession) && protocolSessionMayControl(protocolUsbSession) && (protocolUsbSession.flags & HOST_STATE_RX_AUDIO_OPEN)) {
     sendKv4pVendorFrame(*protocolUsbSession.stream, COMMAND_RX_DIGITAL, data, len);
   }
-  if (protocolHasBtSession() && (protocolBtSession.flags & HOST_STATE_RX_AUDIO_OPEN)) {
+  if (protocolHasBtSession() && protocolSessionMayControl(protocolBtSession) && (protocolBtSession.flags & HOST_STATE_RX_AUDIO_OPEN)) {
     sendKv4pVendorFrame(*protocolBtSession.stream, COMMAND_RX_DIGITAL, data, len);
   }
-  if (protocolHasBleSession() && (protocolBleSession.flags & HOST_STATE_RX_AUDIO_OPEN)) {
+  if (protocolHasBleSession() && protocolSessionMayControl(protocolBleSession) && (protocolBleSession.flags & HOST_STATE_RX_AUDIO_OPEN)) {
     sendKv4pVendorFrame(*protocolBleSession.stream, COMMAND_RX_DIGITAL, data, len);
   }
 }
@@ -551,11 +580,11 @@ private:
       return;
     }
     if (kissCommand == KISS_CMD_DATA) {
-      if (payloadLen > 0 && payloadLen <= AX25_MAX_KISS_DATA_LEN) {
+      if (protocolSessionMayControl(_session) && payloadLen > 0 && payloadLen <= AX25_MAX_KISS_DATA_LEN) {
         _ax25Callback(payload, payloadLen);
       }
     } else if (kissCommand == KISS_CMD_TXDELAY || kissCommand == KISS_CMD_PERSIST || kissCommand == KISS_CMD_SLOTTIME) {
-      if (payloadLen == 1 && _parameterCallback != nullptr) {
+      if (protocolSessionMayControl(_session) && payloadLen == 1 && _parameterCallback != nullptr) {
         _parameterCallback(kissCommand, payload[0]);
       }
     } else if (kissCommand == KISS_CMD_SETHARDWARE) {
