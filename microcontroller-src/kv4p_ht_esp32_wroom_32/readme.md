@@ -225,7 +225,7 @@ typedef struct host_desired_state HostDesiredState;
 
 Android sends the full desired-state snapshot whenever one field changes. Firmware applies changed radio/filter/control fields, derives its mode, and marks device state dirty so `deviceStateLoop()` can report the result with `COMMAND_DEVICE_STATE`.
 
-`HOST_STATE_EXCLUSIVE_ACCESS` is a non-persisted, session-owned request. The host-only bit overlaps `DEVICE_STATE_PHYS_PTT_DOWN` in device state and must not be read as an access acknowledgement. A blocked client receives HELLO status `b` (`RADIO_STATUS_BUSY`) with minimum and maximum frequency both `0.0`. On UART-bridged USB, clearing the flag explicitly or rebooting is required to release ownership.
+`HOST_STATE_EXCLUSIVE_ACCESS` is a non-persisted, session-owned request. Claiming it clears other clients' transient session flags so they cannot become active again after ownership is released. The host-only bit overlaps `DEVICE_STATE_PHYS_PTT_DOWN` in device state and must not be read as an access acknowledgement. A blocked client receives HELLO status `b` (`RADIO_STATUS_BUSY`) with minimum and maximum frequency both `0.0`. On UART-bridged USB, clearing the flag explicitly or rebooting is required to release ownership.
 
 `HOST_STATE_TX_ALLOWED` is a persisted host-controlled safety flag that defaults off. Firmware only accepts standard KISS DATA AX.25 frames and host PTT requests while this flag is set. Frequency-override AX.25 jobs use the requested frequency instead; the host must validate it before sending.
 

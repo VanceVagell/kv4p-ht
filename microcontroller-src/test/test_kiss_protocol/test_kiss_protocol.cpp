@@ -203,6 +203,45 @@ void test_exclusive_owner_blocks_other_sessions_and_releases() {
   TEST_ASSERT_TRUE(capturedAx25.called);
 }
 
+void test_exclusive_takeover_clears_displaced_session_flags() {
+  ProtocolSession *previousOwner = exclusiveOwner;
+  uint16_t previousUsbFlags = protocolUsbSession.flags;
+  uint16_t previousBtFlags = protocolBtSession.flags;
+  uint16_t previousBleFlags = protocolBleSession.flags;
+  bool previousUsbActivity = protocolUsbSession.hostActivitySeen;
+
+  exclusiveOwner = nullptr;
+  protocolUsbSession.hostActivitySeen = true;
+  protocolUsbSession.flags = HOST_STATE_RX_AUDIO_OPEN
+      | HOST_STATE_ENABLE_STATUS_REPORTS | HOST_STATE_SQ_OPEN_OVERRIDE;
+  protocolBtSession.flags = HOST_STATE_RX_AUDIO_OPEN;
+  protocolBleSession.flags = HOST_STATE_EXCLUSIVE_ACCESS
+      | HOST_STATE_ENABLE_STATUS_REPORTS;
+
+  TEST_ASSERT_TRUE(protocolClaimExclusiveAccess(protocolBleSession));
+  TEST_ASSERT_EQUAL_PTR(&protocolBleSession, exclusiveOwner);
+  TEST_ASSERT_EQUAL_UINT16(0, protocolUsbSession.flags);
+  TEST_ASSERT_EQUAL_UINT16(0, protocolBtSession.flags);
+  TEST_ASSERT_EQUAL_UINT16(HOST_STATE_EXCLUSIVE_ACCESS
+      | HOST_STATE_ENABLE_STATUS_REPORTS, protocolBleSession.flags);
+  TEST_ASSERT_TRUE(protocolUsbSession.hostActivitySeen);
+  TEST_ASSERT_FALSE(protocolClaimExclusiveAccess(protocolUsbSession));
+  TEST_ASSERT_EQUAL_PTR(&protocolBleSession, exclusiveOwner);
+
+  protocolReleaseExclusiveAccess(protocolBleSession);
+  TEST_ASSERT_NULL(exclusiveOwner);
+  TEST_ASSERT_EQUAL_UINT16(0, protocolUsbSession.flags);
+  TEST_ASSERT_EQUAL_UINT16(0, protocolBtSession.flags);
+  TEST_ASSERT_FALSE(protocolAnySessionFlag(HOST_STATE_RX_AUDIO_OPEN
+      | HOST_STATE_SQ_OPEN_OVERRIDE));
+
+  exclusiveOwner = previousOwner;
+  protocolUsbSession.flags = previousUsbFlags;
+  protocolBtSession.flags = previousBtFlags;
+  protocolBleSession.flags = previousBleFlags;
+  protocolUsbSession.hostActivitySeen = previousUsbActivity;
+}
+
 void test_txdelay_frame_dispatches_kiss_parameter() {
   resetCaptured();
   const uint8_t frame[] = {
@@ -656,6 +695,7 @@ static int runKissProtocolTests() {
   UNITY_BEGIN();
   RUN_TEST(test_data_frame_unescapes_and_dispatches_ax25);
   RUN_TEST(test_exclusive_owner_blocks_other_sessions_and_releases);
+  RUN_TEST(test_exclusive_takeover_clears_displaced_session_flags);
   RUN_TEST(test_txdelay_frame_dispatches_kiss_parameter);
   RUN_TEST(test_persist_and_slottime_frames_dispatch_kiss_parameters);
   RUN_TEST(test_ax25_scheduler_holds_two_copied_frames_in_fifo_order);

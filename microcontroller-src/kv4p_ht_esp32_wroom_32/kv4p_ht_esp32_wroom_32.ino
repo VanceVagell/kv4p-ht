@@ -508,9 +508,9 @@ void handleCommands(ProtocolSession &session, RcvCommand command, uint8_t *param
       if (param_len == sizeof(HostDesiredState)) {
         HostDesiredState incomingState;
         memcpy(&incomingState, params, sizeof(HostDesiredState));
+        bool newlyExclusive = false;
         if (incomingState.flags & HOST_STATE_EXCLUSIVE_ACCESS) {
-          bool newlyExclusive = exclusiveOwner == nullptr;
-          exclusiveOwner = &session;
+          newlyExclusive = protocolClaimExclusiveAccess(session);
           if (newlyExclusive) {
             if (&session != &protocolUsbSession && protocolUsbSession.hostActivitySeen) sendBusyHello(protocolUsbSession);
             if (&session != &protocolBtSession && protocolHasBtSession()) sendBusyHello(protocolBtSession);
@@ -539,7 +539,7 @@ void handleCommands(ProtocolSession &session, RcvCommand command, uint8_t *param
                 : !softSquelchEffect.isSoftOpen();
           }
         }
-        if (sessionFlagsChanged || globalStateChanged) {
+        if (newlyExclusive || sessionFlagsChanged || globalStateChanged) {
           reconcileDesiredState();
         }
         esp_task_wdt_reset();

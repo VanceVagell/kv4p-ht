@@ -190,6 +190,18 @@ ProtocolSession protocolBleSession = {
   .windowSize = 0,
 };
 
+bool protocolClaimExclusiveAccess(ProtocolSession &session) {
+  if (exclusiveOwner != nullptr) return false;
+  exclusiveOwner = &session;
+  // A displaced USB host cannot be observed disconnecting on UART-bridged
+  // boards. Drop every other session's transient requests now so they cannot
+  // become active again when this owner releases access.
+  if (&session != &protocolUsbSession) protocolUsbSession.flags = 0;
+  if (&session != &protocolBtSession) protocolBtSession.flags = 0;
+  if (&session != &protocolBleSession) protocolBleSession.flags = 0;
+  return true;
+}
+
 bool protocolHasBtSession() {
   return protocolSessionConnected(protocolBtSession);
 }
