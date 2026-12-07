@@ -6,7 +6,7 @@ The KV4P-HT protocol defines the communication interface between the microcontro
 
 ## Protocol Changelog
 
-### v2.0.0.3 (Unreleased, FW: 19)
+### v2.0.0.3 (Unreleased, FW: 18)
 
 * Clients can request session-owned exclusive access. Blocked clients receive a busy HELLO with a 0–0 MHz range while BLE advertising remains enabled. Android requests exclusive access by default and offers an Advanced Settings switch.
 
