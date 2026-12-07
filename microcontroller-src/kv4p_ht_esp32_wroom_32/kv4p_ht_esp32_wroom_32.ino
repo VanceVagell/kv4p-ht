@@ -36,6 +36,15 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 const uint16_t FIRMWARE_VER = 18;
 
+// Production firmware disables BLE KISS once a USB host starts talking (USB
+// takes precedence over BLE). Developer builds can keep BLE enabled alongside
+// USB by compiling with -DKV4P_ALLOW_BLE_WITH_USB=1, for example by adding
+// that flag to build_flags in platformio.ini or passing it via the
+// PLATFORMIO_BUILD_FLAGS environment variable.
+#ifndef KV4P_ALLOW_BLE_WITH_USB
+#define KV4P_ALLOW_BLE_WITH_USB 0
+#endif
+
 const uint32_t RSSI_REPORT_INTERVAL_MS = 100;
 const uint32_t DEVICE_STATE_REPORT_INTERVAL_MS = 500;
 const uint16_t USB_BUFFER_SIZE = 1024*2;
@@ -66,11 +75,13 @@ Kv4pBleKissStream bleKissStream(bleKissConfig());
 bool bluetoothStarted = false;
 bool bluetoothProtocolConnected = false;
 bool bleKissProtocolConnected = false;
+#if !KV4P_ALLOW_BLE_WITH_USB
 // Latched once any host frame arrives on USB. On UART-bridged ESP32 boards
 // there is no way to observe the USB cable or port-open state, so the first
 // complete frame from the host is the earliest reliable proof that USB is
 // connected. Once latched, BLE stays disabled until the next power cycle.
 bool usbHostConnected = false;
+#endif
 KissParser bluetoothParser(protocolBtSession, &handleCommands, &handleAx25Data,
   &handleKissParameter);
 KissParser bleKissParser(protocolBleSession, &handleCommands, &handleAx25Data,
@@ -685,6 +696,11 @@ void deviceStateLoop() {
 }
 
 void usbHostLoop() {
+#if KV4P_ALLOW_BLE_WITH_USB
+  // Developer build: never latch USB ownership, so BLE keeps advertising and
+  // accepts clients even while a USB host is connected.
+  return;
+#else
   if (usbHostConnected || !protocolUsbSession.hostActivitySeen) {
     return;
   }
@@ -692,6 +708,7 @@ void usbHostLoop() {
   usbHostConnected = true;
   _LOGI("USB host connected; disabling BLE advertising");
   bleKissStream.setUsbHostConnected(true);
+#endif
 }
 
 void bluetoothLoop() {
