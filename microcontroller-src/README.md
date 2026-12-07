@@ -112,19 +112,6 @@ You can use either Platform IO or Arduino IDE as your build environment.
       - When working locally in PlatformIO, perform the rename to benefit from IntelliSense.
       - Before committing changes, revert the file extension back to `.ino` to maintain Arduino IDE compatibility.
 
-### Developer Build Options
-
-These compile-time options are intended for advanced/development use and are disabled by default.
-
-- **Keep BLE enabled while USB is connected** (`KV4P_ALLOW_BLE_WITH_USB`)
-   - By default, once a USB host starts sending KISS frames the firmware stops BLE advertising and rejects new BLE connections until the next power cycle.
-   - Define `KV4P_ALLOW_BLE_WITH_USB=1` at compile time to keep BLE advertising and connections active alongside USB (for example, to use USB and Bluetooth simultaneously as separate channels).
-   - **VSCode/PlatformIO:** uncomment `-DKV4P_ALLOW_BLE_WITH_USB=1` in `platformio.ini` (or add it to the environment's `build_flags`), then build as usual.
-   - **Command line:** set the `PLATFORMIO_BUILD_FLAGS` environment variable, for example:
-      - macOS/Linux: `PLATFORMIO_BUILD_FLAGS="-DKV4P_ALLOW_BLE_WITH_USB=1" pio run -e esp32dev`
-      - Windows PowerShell: `$env:PLATFORMIO_BUILD_FLAGS="-DKV4P_ALLOW_BLE_WITH_USB=1"; pio run -e esp32dev`
-   - Other build systems can pass the same `-DKV4P_ALLOW_BLE_WITH_USB=1` compiler flag.
-
 ## Option 2: Arduino IDE
 
 ### Install Arduino IDE

@@ -111,6 +111,8 @@ public class MainActivity extends AppCompatActivity {
     private Snackbar versionSnackbar = null;
     private Snackbar nvsSnackbar = null;
     private Snackbar radioModuleNotFoundSnackbar = null;
+    private final Handler busyRadioHandler = new Handler(Looper.getMainLooper());
+    private Runnable busyRadioFallback;
 
     // Android permission stuff
     private static final int REQUEST_ALL_PERMISSIONS = 1001;
@@ -310,12 +312,28 @@ public class MainActivity extends AppCompatActivity {
                         nvsSnackbar.dismiss();
                         nvsSnackbar = null;
                     }
-                    showUSBSnackbar();
+                    if (busyRadioFallback == null) {
+                        showUSBSnackbar();
+                    }
                     findViewById(R.id.pttButton).setClickable(false);
                 }
 
                 @Override
+                public void radioBusy() {
+                    cancelBusyRadioFallback();
+                    showUSBSnackbar(getString(R.string.radio_in_use_disconnecting));
+                    busyRadioFallback = () -> {
+                        busyRadioFallback = null;
+                        if (radioAudioService != null && !radioAudioService.isRadioConnected()) {
+                            showUSBSnackbar();
+                        }
+                    };
+                    busyRadioHandler.postDelayed(busyRadioFallback, 3000);
+                }
+
+                @Override
                 public void radioConnected() {
+                    cancelBusyRadioFallback();
                     hideSnackBar();
                     applySettings();
                     findViewById(R.id.pttButton).setClickable(true);
@@ -335,6 +353,7 @@ public class MainActivity extends AppCompatActivity {
 
                 @Override
                 public void hideSnackBar() {
+                    cancelBusyRadioFallback();
                     if (usbSnackbar != null) {
                         usbSnackbar.dismiss();
                         usbSnackbar = null;
@@ -668,6 +687,7 @@ public class MainActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
+        cancelBusyRadioFallback();
         super.onDestroy();
         unregisterReceiver(usbReceiver);
         unregisterReceiver(serviceShutdownReceiver);
@@ -1475,7 +1495,20 @@ public class MainActivity extends AppCompatActivity {
     // Kept as an Activity helper so Snackbar presentation remains centralized.
     @SuppressWarnings("java:S3398")
     private void showUSBSnackbar() {
-        CharSequence snackbarMsg = getString(R.string.radio_not_found);
+        showUSBSnackbar(getString(R.string.radio_not_found));
+    }
+
+    private void cancelBusyRadioFallback() {
+        if (busyRadioFallback != null) {
+            busyRadioHandler.removeCallbacks(busyRadioFallback);
+            busyRadioFallback = null;
+        }
+    }
+
+    private void showUSBSnackbar(CharSequence snackbarMsg) {
+        if (usbSnackbar != null) {
+            usbSnackbar.dismiss();
+        }
         usbSnackbar = Snackbar.make(this, findViewById(R.id.mainTopLevelLayout), snackbarMsg, BaseTransientBottomBar.LENGTH_INDEFINITE)
             .setBackgroundTint(Color.rgb(140, 20, 0)).setActionTextColor(Color.WHITE).setTextColor(Color.WHITE)
             .setAnchorView(findViewById(R.id.bottomNavigationView));
@@ -1485,6 +1518,7 @@ public class MainActivity extends AppCompatActivity {
         snackbarActionTextView.setTextSize(20);
         TextView snackbarTextView = (TextView) usbSnackbar.getView().findViewById(com.google.android.material.R.id.snackbar_text);
         snackbarTextView.setTextSize(20);
+        snackbarTextView.setMaxLines(4);
 
         usbSnackbar.setAnchorViewLayoutListenerEnabled(true);
         usbSnackbar.show();

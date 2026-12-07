@@ -6,9 +6,12 @@ The KV4P-HT protocol defines the communication interface between the microcontro
 
 ## Protocol Changelog
 
+### v2.0.0.3 (Unreleased, FW: 19)
+
+* Clients can request session-owned exclusive access. Blocked clients receive a busy HELLO with a 0–0 MHz range while BLE advertising remains enabled. Android requests exclusive access by default and offers an Advanced Settings switch.
+
 ### v2.0.0.2 (Unreleased, FW: 18)
 
-* Firmware disables BLE KISS advertising and rejects new BLE connections once a USB host starts talking. USB takes precedence over BLE; switching back to BLE requires a power cycle (unplug/replug), consistent with the one-active-radio policy. Developer builds can compile with `-DKV4P_ALLOW_BLE_WITH_USB=1` to keep BLE enabled alongside USB (see `microcontroller-src/README.md`).
 * Added `COMMAND_DEVICE_IDENTITY` (`0x10`) with the stable chip ID and short device name, sent after HELLO on USB, Bluetooth Classic, and BLE. `FEATURE_HAS_DEVICE_IDENTITY` advertises support. The message is additive; KISS-only clients can ignore it.
 * Added NVS status reporting to the HELLO feature byte. `FEATURE_HAS_NVS_STATUS` advertises support and `FEATURE_NVS_MISSING` indicates that the hardware configuration was absent when the firmware booted, even if firmware subsequently saved a fallback configuration. Android uses this to offer a combined NVS + firmware flash.
 * Live voice audio changed from Opus on command `0x07` to 16 kHz 4-bit ADPCM on command `0x0C`.
@@ -213,6 +216,7 @@ typedef struct host_desired_state HostDesiredState;
 #define HOST_STATE_FILTER_PRE         (1 << 5)
 #define HOST_STATE_FILTER_HIGH        (1 << 6)
 #define HOST_STATE_FILTER_LOW         (1 << 7)
+#define HOST_STATE_EXCLUSIVE_ACCESS   (1 << 8)
 #define HOST_STATE_TX_ALLOWED          (1 << 11)
 #define HOST_STATE_ENABLE_STATUS_REPORTS (1 << 12)
 #define HOST_STATE_FREEDV_2400B          (1 << 13)
@@ -220,6 +224,8 @@ typedef struct host_desired_state HostDesiredState;
 ```
 
 Android sends the full desired-state snapshot whenever one field changes. Firmware applies changed radio/filter/control fields, derives its mode, and marks device state dirty so `deviceStateLoop()` can report the result with `COMMAND_DEVICE_STATE`.
+
+`HOST_STATE_EXCLUSIVE_ACCESS` is a non-persisted, session-owned request. The host-only bit overlaps `DEVICE_STATE_PHYS_PTT_DOWN` in device state and must not be read as an access acknowledgement. A blocked client receives HELLO status `b` (`RADIO_STATUS_BUSY`) with minimum and maximum frequency both `0.0`. On UART-bridged USB, clearing the flag explicitly or rebooting is required to release ownership.
 
 `HOST_STATE_TX_ALLOWED` is a persisted host-controlled safety flag that defaults off. Firmware only accepts standard KISS DATA AX.25 frames and host PTT requests while this flag is set. Frequency-override AX.25 jobs use the requested frequency instead; the host must validate it before sending.
 

@@ -48,6 +48,8 @@ public class SerialInputOutputManager {
     private int mReadBufferSize; // default size = getReadEndpoint().getMaxPacketSize()
     private int mReadBufferCount = 4;
     private ByteBuffer mWriteBuffer = ByteBuffer.allocate(BUFSIZ);
+    private boolean mWriteInProgress;
+    private boolean mWriteFailed;
 
     private int mThreadPriority = Process.THREAD_PRIORITY_URGENT_AUDIO;
     private final AtomicReference<State> mState = new AtomicReference<>(State.STOPPED);
@@ -177,6 +179,21 @@ public class SerialInputOutputManager {
             }
             mWriteBuffer.put(data);
             mWriteBufferLock.notifyAll(); // Notify waiting threads
+        }
+    }
+
+    /** Wait until queued bytes have been written to the USB port. */
+    public boolean awaitWriteIdle(long timeoutMs) throws InterruptedException {
+        long deadline = System.nanoTime() + timeoutMs * 1_000_000L;
+        synchronized (mWriteBufferLock) {
+            while (mWriteBuffer.position() > 0 || mWriteInProgress) {
+                long remainingNs = deadline - System.nanoTime();
+                if (remainingNs <= 0) {
+                    return false;
+                }
+                mWriteBufferLock.wait(Math.max(1L, remainingNs / 1_000_000L));
+            }
+            return !mWriteFailed;
         }
     }
 
@@ -366,6 +383,7 @@ public class SerialInputOutputManager {
                     mWriteBuffer.rewind();
                     mWriteBuffer.get(buffer, 0, len);
                     mWriteBuffer.clear();
+                    mWriteInProgress = true;
                     mWriteBufferLock.notifyAll(); // Notify writeAsync that there is space in the buffer
                 } else {
                     mWriteBufferLock.wait();
@@ -375,7 +393,19 @@ public class SerialInputOutputManager {
                 if (DEBUG) {
                     Log.d(TAG, "Writing data len=" + buffer.length);
                 }
-                mSerialPort.write(buffer, mWriteTimeout);
+                try {
+                    mSerialPort.write(buffer, mWriteTimeout);
+                } catch (IOException | RuntimeException error) {
+                    synchronized (mWriteBufferLock) {
+                        mWriteFailed = true;
+                    }
+                    throw error;
+                } finally {
+                    synchronized (mWriteBufferLock) {
+                        mWriteInProgress = false;
+                        mWriteBufferLock.notifyAll();
+                    }
+                }
             }
         }
     }

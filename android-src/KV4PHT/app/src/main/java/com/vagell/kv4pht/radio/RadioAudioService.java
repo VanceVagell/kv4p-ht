@@ -122,6 +122,8 @@ import java.util.concurrent.atomic.AtomicReference;
  * continues to play even if the phone's screen is off or the user starts another app.
  */
 public class RadioAudioService extends Service {
+    public static final String ACCESS_PREFERENCES = "radio_access";
+    public static final String PREF_EXCLUSIVE_ACCESS = "exclusive_access";
     private static final String MEGAHERTZ = " MHz";
     private static final String MEMORY_FREQUENCY_SUFFIX = MEGAHERTZ + ")";
     private static final String SIMPLEX_PREFIX = "Simplex ";
@@ -228,6 +230,7 @@ public class RadioAudioService extends Service {
     private final AtomicReference<RadioTransport> activeTransport = new AtomicReference<>();
     private String pendingUsbPermissionDeviceId;
     private String usbPermissionDeniedDeviceId;
+    private String busyUsbDeviceId;
     @Getter
     private Protocol.Sender hostToEsp32;
     @Getter
@@ -326,6 +329,7 @@ public class RadioAudioService extends Service {
      */
     public interface RadioAudioServiceCallbacks {
         default void radioMissing() {}
+        default void radioBusy() {}
         default void radioConnected() {}
         default void hideSnackBar() {}
         default void radioModuleHandshake() {}
@@ -1735,6 +1739,7 @@ public class RadioAudioService extends Service {
         // Re-plug is an explicit user/device action; allow connection attempts again.
         radioMissingNotified = false;
         usbPermissionDeniedDeviceId = null;
+        busyUsbDeviceId = null;
         handler.post(() -> {
             lastConnectionError = null;
             reconcileConnections();
@@ -1784,6 +1789,7 @@ public class RadioAudioService extends Service {
             suppressedBleAddresses.clear();
             suppressedBleLastSeen.clear();
             usbPermissionDeniedDeviceId = null;
+            busyUsbDeviceId = null;
             connectUsbInternal(deviceId);
         });
     }
@@ -1916,6 +1922,20 @@ public class RadioAudioService extends Service {
         waitingForHello = false;
         cancelHelloTimeout();
         abandonAudioFocus();
+        if (isConnectionReady()) {
+            radioModule.sendLastWillState();
+            RadioTransport current = activeTransport.get();
+            if (current instanceof UsbSerialRadioTransport) {
+                try {
+                    if (!((UsbSerialRadioTransport) current).awaitWrites(250)) {
+                        Log.w(TAG, "Timed out flushing final USB state");
+                    }
+                } catch (InterruptedException error) {
+                    Thread.currentThread().interrupt();
+                    Log.w(TAG, "Interrupted flushing final USB state", error);
+                }
+            }
+        }
         if (physicalPttOwned) {
             physicalPttOwned = false;
             callbacks.forcedPttEnd();
@@ -2003,6 +2023,9 @@ public class RadioAudioService extends Service {
     }
 
     private void connectUsbInternal(String deviceId) {
+        if (deviceId != null && deviceId.equals(busyUsbDeviceId)) {
+            return;
+        }
         if (deviceId != null && deviceId.equals(usbPermissionDeniedDeviceId)) {
             // Don't keep re-prompting after the user denied access; wait for a manual retry or
             // a re-plug, both of which clear this marker.
@@ -2624,6 +2647,20 @@ public class RadioAudioService extends Service {
         Protocol.FirmwareVersion version = helloPayload.getVersion();
         Log.d(TAG, handshakeLog(handshakeId, "hello=" + helloPayload));
 
+        if (Protocol.RadioStatus.RADIO_STATUS_BUSY.equals(version.getRadioModuleStatus())) {
+            Log.i(TAG, handshakeLog(handshakeId, "radio is in use by another client"));
+            RadioTransport transport = activeTransport.get();
+            if (transport != null && transport.getLinkType() == RadioLinkType.USB) {
+                busyUsbDeviceId = transport.getDeviceId();
+            } else if (transport != null && transport.getLinkType() == RadioLinkType.BLE) {
+                suppressedBleAddresses.add(transport.getDeviceId());
+                suppressedBleLastSeen.put(transport.getDeviceId(), android.os.SystemClock.elapsedRealtime());
+            }
+            callbacks.radioBusy();
+            failConnection("Radio is in use by another client. Disconnect that client first.");
+            return;
+        }
+
         // Our firmware is not backwards or forwards compatible, so ensure radio has
         // the exact required firmware version for this app version.
         if (version.getVer() != FirmwareUtils.PACKAGED_FIRMWARE_VER) {
@@ -3155,6 +3192,8 @@ public class RadioAudioService extends Service {
 
     void handleInitialDeviceState(Protocol.DeviceState state) {
         radioModule.seedFromDeviceState(state);
+        radioModule.setExclusiveAccess(getSharedPreferences(ACCESS_PREFERENCES, MODE_PRIVATE)
+            .getBoolean(PREF_EXCLUSIVE_ACCESS, true));
         freeDv2400bEnabled = radioModule.isFreeDv2400bEnabled();
         if (state.hasRadioConfig()) {
             activeFrequencyStr = formatFreq(state.getFreqRx());

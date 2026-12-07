@@ -91,6 +91,11 @@ final class UsbSerialRadioTransport implements RadioTransport {
         }
     }
 
+    boolean awaitWrites(long timeoutMs) throws InterruptedException {
+        SerialInputOutputManager manager = ioManager;
+        return manager != null && manager.awaitWriteIdle(timeoutMs);
+    }
+
     @Override
     public boolean supportsFirmwareFlashing() {
         return true;

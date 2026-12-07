@@ -181,6 +181,28 @@ void test_data_frame_unescapes_and_dispatches_ax25() {
   TEST_ASSERT_EQUAL_HEX8(KISS_FESC, capturedAx25.payload[3]);
 }
 
+void test_exclusive_owner_blocks_other_sessions_and_releases() {
+  resetCaptured();
+  const uint8_t frame[] = { KISS_FEND, KISS_CMD_DATA, 0x11, KISS_FEND };
+  FakeStream ownerStream;
+  FakeStream otherStream(frame, sizeof(frame));
+  ProtocolSession owner = { &ownerStream, true, HOST_STATE_EXCLUSIVE_ACCESS, 0 };
+  ProtocolSession other = { &otherStream, true, 0, 0 };
+  KissParser parser(other, &handleCommands, &handleAx25Data, &handleKissParameter);
+
+  exclusiveOwner = &owner;
+  parser.loop();
+  TEST_ASSERT_FALSE(capturedAx25.called);
+  TEST_ASSERT_FALSE(protocolSessionMayControl(other));
+
+  protocolReleaseExclusiveAccess(owner);
+  TEST_ASSERT_NULL(exclusiveOwner);
+  TEST_ASSERT_EQUAL(0, owner.flags & HOST_STATE_EXCLUSIVE_ACCESS);
+  otherStream.append(frame, sizeof(frame));
+  parser.loop();
+  TEST_ASSERT_TRUE(capturedAx25.called);
+}
+
 void test_txdelay_frame_dispatches_kiss_parameter() {
   resetCaptured();
   const uint8_t frame[] = {
@@ -633,6 +655,7 @@ void test_parser_ack_is_written_to_input_stream() {
 static int runKissProtocolTests() {
   UNITY_BEGIN();
   RUN_TEST(test_data_frame_unescapes_and_dispatches_ax25);
+  RUN_TEST(test_exclusive_owner_blocks_other_sessions_and_releases);
   RUN_TEST(test_txdelay_frame_dispatches_kiss_parameter);
   RUN_TEST(test_persist_and_slottime_frames_dispatch_kiss_parameters);
   RUN_TEST(test_ax25_scheduler_holds_two_copied_frames_in_fifo_order);

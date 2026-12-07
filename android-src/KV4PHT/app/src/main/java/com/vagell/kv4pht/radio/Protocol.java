@@ -108,6 +108,7 @@ public final class Protocol {
     public enum RadioStatus {
         RADIO_STATUS_UNKNOWN('u'),
         RADIO_STATUS_NOT_FOUND('x'),
+        RADIO_STATUS_BUSY('b'),
         RADIO_STATUS_FOUND('f');
         private final char value;
         RadioStatus(char value) {
@@ -131,14 +132,16 @@ public final class Protocol {
     static final int HOST_STATE_FILTER_PRE = 1 << 5;
     static final int HOST_STATE_FILTER_HIGH = 1 << 6;
     static final int HOST_STATE_FILTER_LOW = 1 << 7;
+    static final int HOST_STATE_EXCLUSIVE_ACCESS = 1 << 8;
+    static final int HOST_STATE_TX_ALLOWED = 1 << 11;
+    static final int HOST_STATE_ENABLE_STATUS_REPORTS = 1 << 12;
+    static final int HOST_STATE_FREEDV_2400B = 1 << 13;
+    static final int HOST_STATE_SQ_OPEN_OVERRIDE = 1 << 15;
+
     static final int DEVICE_STATE_PHYS_PTT_DOWN = 1 << 8;
     static final int DEVICE_STATE_TX_ACTIVE = 1 << 9;
     static final int DEVICE_STATE_SQUELCHED = 1 << 10;
     static final int DEVICE_STATE_PHYS_PTT2_DOWN = 1 << 14;
-    static final int HOST_STATE_SQ_OPEN_OVERRIDE = 1 << 15;
-    static final int HOST_STATE_TX_ALLOWED = 1 << 11;
-    static final int HOST_STATE_ENABLE_STATUS_REPORTS = 1 << 12;
-    static final int HOST_STATE_FREEDV_2400B = 1 << 13;
 
     @Getter
     public enum DeviceMode {
@@ -624,6 +627,24 @@ public final class Protocol {
             try {
                 pendingDesiredStateFrame = frame;
                 flushPendingDesiredState();
+            } finally {
+                lock.unlock();
+            }
+        }
+
+        /** Final state must not wait behind an exhausted flow-control window. */
+        public synchronized void sendLastWillState(@NonNull HostDesiredState state) {
+            desiredStateBuffer.clear();
+            state.writeTo(desiredStateBuffer);
+            desiredStateBuffer.flip();
+            int frameSize = encodeKv4pVendorFrame(SndCommand.COMMAND_HOST_DESIRED_STATE.getValue(),
+                desiredStateBuffer, 0, HostDesiredState.BYTE_LEN);
+            byte[] frame = Arrays.copyOf(kissEncodeBuffer, frameSize);
+            lock.lock();
+            try {
+                pendingDesiredStateFrame = null;
+                writer.writeAsync(frame);
+                canSendCondition.signalAll();
             } finally {
                 lock.unlock();
             }

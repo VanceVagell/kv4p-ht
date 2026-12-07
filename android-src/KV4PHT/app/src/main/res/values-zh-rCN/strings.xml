@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="share_radio">共享电台</string>
     <string name="app_name">kv4p HT</string>
     <string name="second_fragment_label">第二段</string>
     <string name="voice_display">语音</string>
@@ -86,6 +87,7 @@
     <string name="simplex">单工</string>
     <string name="memory_menu">频道菜单</string>
     <string name="radio_not_found">"未找到kv4p HT电台。请检查是否插入 "</string>
+    <string name="radio_in_use_disconnecting">电台正被其他客户端使用。请先断开该客户端。正在断开连接…</string>
     <string name="handshake_message">正在寻找kv4p HT电台</string>
     <string name="module_not_found_message">射频模块未响应ESP32，请检查PCB焊点</string>
     <string name="no_firmware_installed">未安装固件</string>
