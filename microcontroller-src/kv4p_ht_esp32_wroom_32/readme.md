@@ -6,7 +6,7 @@ The KV4P-HT protocol defines the communication interface between the microcontro
 
 ## Protocol Changelog
 
-### v2.0.0.2 (Unreleased, FW: 18)
+### v2.1.0.0 (FW: 18)
 
 * Firmware disables BLE KISS advertising and rejects new BLE connections once a USB host starts talking. USB takes precedence over BLE; switching back to BLE requires a power cycle (unplug/replug), consistent with the one-active-radio policy. Developer builds can compile with `-DKV4P_ALLOW_BLE_WITH_USB=1` to keep BLE enabled alongside USB (see `microcontroller-src/README.md`).
 * Added `COMMAND_DEVICE_IDENTITY` (`0x10`) with the stable chip ID and short device name, sent after HELLO on USB, Bluetooth Classic, and BLE. `FEATURE_HAS_DEVICE_IDENTITY` advertises support. The message is additive; KISS-only clients can ignore it.
