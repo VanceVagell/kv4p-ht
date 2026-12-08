@@ -124,6 +124,10 @@
     <string name="aprs_delivery_delivered">Message acknowledged</string>
     <string name="aprs_delivery_rejected">Message rejected</string>
     <string name="aprs_delivery_failed">Message delivery failed</string>
+    <string name="aprs_stop_retrying_title">Stop retrying?</string>
+    <string name="aprs_stop_retrying_message">Your message has been transmitted but might not have been received.</string>
+    <string name="aprs_continue_retrying">Continue</string>
+    <string name="aprs_stop_retrying">Stop</string>
     <string name="aprs_digipeated">Digipeated</string>
     <string name="all">All</string>
     <string name="mine">Mine</string>
