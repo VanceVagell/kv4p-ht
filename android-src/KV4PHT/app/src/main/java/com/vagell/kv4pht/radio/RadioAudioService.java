@@ -3481,6 +3481,11 @@ public class RadioAudioService extends Service {
         });
     }
 
+    /** Stops retries for an outgoing message. */
+    public void stopChatMessageRetries(long eventId) {
+        executeAprs(() -> aprsController.failPendingMessage(eventId));
+    }
+
     // Radio transport and TX safety belong to the service, not its APRS callback adapter.
     @SuppressWarnings("java:S3398")
     private boolean txAX25PacketOnFrequency(Packet ax25Packet, float txFrequency) {

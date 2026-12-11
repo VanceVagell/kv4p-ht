@@ -41,6 +41,7 @@ import com.vagell.kv4pht.data.AprsFeedRow;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.Consumer;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -50,6 +51,7 @@ public class APRSAdapter extends RecyclerView.Adapter<APRSAdapter.APRSViewHolder
         DateTimeFormatter.ofPattern("h:mm a MMM d", Locale.ENGLISH)
             .withZone(ZoneId.systemDefault());
     public List<AprsFeedRow> aprsFeed;
+    private final Consumer<Long> onPendingMessageTapped;
 
     static DeliveryStatusStyle deliveryStatusStyle(int deliveryState) {
         switch (deliveryState) {
@@ -126,8 +128,9 @@ public class APRSAdapter extends RecyclerView.Adapter<APRSAdapter.APRSViewHolder
         }
     }
 
-    public APRSAdapter() {
+    public APRSAdapter(Consumer<Long> onPendingMessageTapped) {
         this.aprsFeed = new ArrayList<>();
+        this.onPendingMessageTapped = onPendingMessageTapped;
     }
 
     @NonNull
@@ -210,6 +213,10 @@ public class APRSAdapter extends RecyclerView.Adapter<APRSAdapter.APRSViewHolder
                 holder.setToCallsign(aprsEvent.getToCallsign());
                 holder.setMsgBody(aprsEvent.getBody());
                 holder.setDeliveryState(aprsEvent.getDeliveryState());
+                holder.deliveryStatusIcon.setOnClickListener(
+                    aprsEvent.getDeliveryState() == AprsEvent.DELIVERY_PENDING
+                        && aprsEvent.getNextRetryAtMs() != null
+                        ? v -> onPendingMessageTapped.accept(aprsEvent.getId()) : null);
                 break;
             case AprsEvent.OBJECT_TYPE:
                 holder.setObjName(aprsEvent.getObjectName());
