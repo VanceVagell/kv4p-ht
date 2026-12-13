@@ -239,7 +239,14 @@ public class MainActivity extends AppCompatActivity {
         // Anchor the first layout at the latest entry, even if the feed loads while chat is hidden.
         aprsLayoutManager.setStackFromEnd(true);
         aprsRecyclerView.setLayoutManager(aprsLayoutManager);
-        aprsAdapter = new APRSAdapter();
+        aprsAdapter = new APRSAdapter(eventId -> new MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.aprs_stop_retrying_title)
+            .setMessage(R.string.aprs_stop_retrying_message)
+            .setNegativeButton(R.string.aprs_continue_retrying, (dialog, which) -> dialog.dismiss())
+            .setPositiveButton(R.string.aprs_stop_retrying, (dialog, which) -> {
+                if (radioAudioService != null) radioAudioService.stopChatMessageRetries(eventId);
+            })
+            .show());
         aprsRecyclerView.setAdapter(aprsAdapter);
         aprsRecyclerView.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override

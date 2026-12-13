@@ -117,6 +117,23 @@ public class RoomAprsRepositoryTest {
         });
     }
 
+    @Test public void stoppingRetriesMarksFailedAndNeverRetriesAgain() throws Exception {
+        Fixture fixture = new Fixture();
+        fixture.run(() -> {
+            fixture.acceptRf = true;
+            assertTrue(fixture.controller.postMessage("VK3ABC", "hello", 144390000L));
+            AprsEvent pending = fixture.repository.findById(1);
+            assertTrue(fixture.controller.failPendingMessage(pending.getId()));
+
+            AprsEvent stopped = fixture.repository.findById(pending.getId());
+            assertEquals(AprsEvent.DELIVERY_FAILED, stopped.getDeliveryState());
+            assertNull(stopped.getNextRetryAtMs());
+            assertFalse(fixture.controller.failPendingMessage(pending.getId()));
+            fixture.controller.tick(pending.getNextRetryAtMs());
+            assertEquals(1, fixture.rfSubmissions.size());
+        });
+    }
+
     @Test public void postBroadcastHasNoIdentifierOrRetries() throws Exception {
         Fixture fixture = new Fixture();
         fixture.run(() -> {

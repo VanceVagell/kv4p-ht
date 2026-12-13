@@ -115,6 +115,10 @@
     <string name="aprs_delivery_delivered">消息已确认</string>
     <string name="aprs_delivery_rejected">消息已被拒绝</string>
     <string name="aprs_delivery_failed">消息发送失败</string>
+    <string name="aprs_stop_retrying_title">停止重试？</string>
+    <string name="aprs_stop_retrying_message">您的消息已发送，但对方可能尚未收到。</string>
+    <string name="aprs_continue_retrying">继续</string>
+    <string name="aprs_stop_retrying">停止</string>
     <string name="aprs_digipeated">已转发</string>
     <string name="aprs_igate_rf_to_is">iGate（将射频消息上报至互联网）</string>
     <string name="aprs_is_display">显示附近的 APRS-IS 消息</string>
