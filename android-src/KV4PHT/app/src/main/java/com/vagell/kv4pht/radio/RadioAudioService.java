@@ -294,7 +294,6 @@ public class RadioAudioService extends Service {
     // === Android Components ===
     private final IBinder binder = new RadioBinder();
     private static final RadioAudioServiceCallbacks NO_OP_CALLBACKS = new RadioAudioServiceCallbacks() {};
-    @Setter
     @Getter
     private @NonNull RadioAudioServiceCallbacks callbacks = NO_OP_CALLBACKS;
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -354,6 +353,17 @@ public class RadioAudioService extends Service {
         default void beaconNowRequested() {}
         default void setRadioType(RadioModuleType ratioType) {}
         default void showNotification(String notificationChannelId, int notificationTypeId, String title, String message, String tapIntentName) {}
+    }
+
+    /**
+     * Registers a client and immediately replays connection-derived state that the client may
+     * have missed. Activities can be recreated (or the process restarted) while this service keeps
+     * running, so a newly bound activity never saw the HELLO that originally selected the band.
+     * Without this replay, the band indicator would stay hidden even though the radio is connected.
+     */
+    public void setCallbacks(@NonNull RadioAudioServiceCallbacks callbacks) {
+        this.callbacks = callbacks;
+        callbacks.setRadioType(getRadioType());
     }
 
     @Override

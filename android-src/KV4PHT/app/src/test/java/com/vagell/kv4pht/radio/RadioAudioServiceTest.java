@@ -75,6 +75,29 @@ public class RadioAudioServiceTest {
                 Protocol.FirmwareVersion.builder().hasNvsStatus(true).nvsMissing(true).build()));
     }
 
+    @Test public void registeringCallbacksReplaysCurrentRadioBand() {
+        List<RadioAudioService.RadioModuleType> bands = new ArrayList<>();
+        service.setCallbacks(new RadioAudioService.RadioAudioServiceCallbacks() {
+            @Override public void setRadioType(RadioAudioService.RadioModuleType radioType) {
+                bands.add(radioType);
+            }
+        });
+
+        assertEquals(List.of(RadioAudioService.RadioModuleType.VHF), bands);
+    }
+
+    @Test public void registeringCallbacksReportsUnknownBandBeforeHandshake() {
+        RadioAudioService unknownService = Robolectric.buildService(RadioAudioService.class).get();
+        List<RadioAudioService.RadioModuleType> bands = new ArrayList<>();
+        unknownService.setCallbacks(new RadioAudioService.RadioAudioServiceCallbacks() {
+            @Override public void setRadioType(RadioAudioService.RadioModuleType radioType) {
+                bands.add(radioType);
+            }
+        });
+
+        assertEquals(List.of(RadioAudioService.RadioModuleType.UNKNOWN), bands);
+    }
+
     @Test public void bindingRestoresFrequencyAndSquelchAndReturnsService() {
         Intent intent = new Intent().putExtra("callsign", "VK3TEST")
             .putExtra("squelch", 4).putExtra("activeMemoryId", -1)
