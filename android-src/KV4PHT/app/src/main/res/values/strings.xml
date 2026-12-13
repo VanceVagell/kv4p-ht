@@ -118,6 +118,7 @@
     <string name="freq_439_1000" translatable="false">439.1000</string>
     <string name="aprs_my_position_icon">My position icon</string>
     <string name="aprs_message_filter">Message filter</string>
+    <string name="aprs_retry_send">Retry send</string>
     <string name="aprs_show_all">Show all</string>
     <string name="aprs_only_mine">Only mine</string>
     <string name="aprs_delivery_pending">Message awaiting acknowledgment</string>

@@ -380,6 +380,9 @@ public class SettingsActivity extends AppCompatActivity {
                 this.<AutoCompleteTextView>findViewById(R.id.aprsDestinationFilterTextView).setText(
                     destinationFilterLabel(
                         settings.get(AppSetting.SETTING_APRS_DESTINATION_FILTER)), false);
+                this.<Switch>findViewById(R.id.aprsRetryMessagesSwitch).setChecked(
+                    Boolean.parseBoolean(settings.getOrDefault(
+                        AppSetting.SETTING_APRS_RETRY_MESSAGES, "true")));
                 setSwitchIfPresent(settings, AppSetting.SETTING_DIGIPEAT_PACKETS, R.id.digipeatPacketsSwitch);
                 setSwitchIfPresent(settings, AppSetting.SETTING_APRS_IGATE, R.id.aprsIgateSwitch);
                 setSwitchIfPresent(settings, AppSetting.SETTING_APRS_IS_DISPLAY,
@@ -531,6 +534,7 @@ public class SettingsActivity extends AppCompatActivity {
         attachTextView(R.id.aprsPositionAccuracyTextView, this::setAprsPositionAccuracy);
         attachTextView(R.id.aprsIconTextView, this::setAprsIcon);
         attachTextView(R.id.aprsDestinationFilterTextView, this::setAprsDestinationFilter);
+        attachSwitch(R.id.aprsRetryMessagesSwitch, this::setAprsRetryMessages);
         attachTextView(R.id.min2mFreqTextView, text -> setMin2mTxFreq(extractPrefix(text)));
         attachTextView(R.id.max2mFreqTextView, text -> setMax2mTxFreq(extractPrefix(text)));
         attachTextView(R.id.min70cmFreqTextView, text -> setMin70cmTxFreq(extractPrefix(text)));
@@ -606,6 +610,11 @@ public class SettingsActivity extends AppCompatActivity {
         if (radioAudioService != null) {
             radioAudioService.setAprsDestinationFilter(value);
         }
+    }
+
+    private void setAprsRetryMessages(boolean enabled) {
+        saveAppSettingAsync(AppSetting.SETTING_APRS_RETRY_MESSAGES, Boolean.toString(enabled));
+        if (radioAudioService != null) radioAudioService.setAprsRetryMessagesEnabled(enabled);
     }
 
     private void setAprsIgate(boolean enabled) {

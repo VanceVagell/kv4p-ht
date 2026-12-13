@@ -25,6 +25,8 @@ import androidx.lifecycle.MutableLiveData;
 import com.vagell.kv4pht.data.ChannelMemory;
 import com.vagell.kv4pht.data.PhysicalButtonSetting;
 import com.vagell.kv4pht.javAX25.ax25.Packet;
+import io.github.dkaukov.aprs.AprsController;
+import io.github.dkaukov.aprs.parser.APRSPacket;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -248,6 +250,24 @@ public class RadioAudioServiceTest {
         sender.setAccessible(true);
         sender.set(service, new Protocol.Sender(frame -> { }, false));
         assertTrue((boolean) canTransmit.invoke(callbacks));
+    }
+
+    @Test public void disabledRetriesCancelReliableMessageRetransmission() throws Exception {
+        Class<?> callbackType = Class.forName(RadioAudioService.class.getName() + "$ServiceAprsCallbacks");
+        Constructor<?> constructor = callbackType.getDeclaredConstructor(RadioAudioService.class);
+        constructor.setAccessible(true);
+        Object callbacks = constructor.newInstance(service);
+        Method submit = callbackType.getDeclaredMethod("submitRf", APRSPacket.class, Long.class,
+            AprsController.RfTransmissionPurpose.class);
+        submit.setAccessible(true);
+
+        service.setAprsRetryMessagesEnabled(false);
+        AprsController.RfTransmission result = (AprsController.RfTransmission) submit.invoke(
+            callbacks, null, null, AprsController.RfTransmissionPurpose.RELIABLE_MESSAGE_RETRY);
+
+        assertNotNull(result);
+        assertNull(result.getTransmission());
+        assertFalse(result.isRetryAllowed());
     }
 
     @Test public void manualBeaconChecksEffectiveTxFrequency() {

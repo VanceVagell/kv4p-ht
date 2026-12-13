@@ -98,6 +98,7 @@ import static com.vagell.kv4pht.radio.RadioAudioService.INTENT_OPEN_CHAT;
 
 public class MainActivity extends AppCompatActivity {
     private static final String DEFAULT_BOOLEAN_FALSE = "false";
+    private static final String DEFAULT_BOOLEAN_TRUE = "true";
     private static final String EXTRA_MEMORY_ID = "memoryId";
     private static final String EXTRA_REQUEST_CODE = "requestCode";
     private static final String LOG_TAG = "MainActivity";
@@ -910,11 +911,19 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void applyAprsSettings(Map<String, String> settings) {
+        boolean retryMessages = Boolean.parseBoolean(settings.getOrDefault(
+            AppSetting.SETTING_APRS_RETRY_MESSAGES, DEFAULT_BOOLEAN_TRUE));
+        if (aprsAdapter != null) {
+            aprsAdapter.setRetryMessagesEnabled(retryMessages);
+            aprsAdapter.notifyDataSetChanged();
+        }
+
         RadioAudioService service = radioAudioService;
         if (service == null) {
             return;
         }
 
+        service.setAprsRetryMessagesEnabled(retryMessages);
         applyAprsPositionAccuracy(service, settings.get(AppSetting.SETTING_APRS_POSITION_ACCURACY));
         String vhfBeaconFrequency = settings.get(AppSetting.SETTING_APRS_VHF_BEACON_FREQUENCY);
         if (vhfBeaconFrequency == null) {

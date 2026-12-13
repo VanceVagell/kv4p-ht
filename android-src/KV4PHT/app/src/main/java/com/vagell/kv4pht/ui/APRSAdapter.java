@@ -57,6 +57,20 @@ public class APRSAdapter extends RecyclerView.Adapter<APRSAdapter.APRSViewHolder
             .withZone(ZoneId.systemDefault());
     public List<AprsFeedRow> aprsFeed;
     private final Consumer<Long> onPendingMessageTapped;
+    private boolean retryMessagesEnabled = true;
+
+    /**
+     * Retries and failures are only meaningful when retry is enabled. With retries disabled the
+     * message is send-and-forget, so hide those states while still showing an explicit ACK or REJ.
+     */
+    static int displayedDeliveryState(int deliveryState, boolean retryMessagesEnabled) {
+        if (!retryMessagesEnabled
+                && (deliveryState == AprsEvent.DELIVERY_PENDING
+                    || deliveryState == AprsEvent.DELIVERY_FAILED)) {
+            return AprsEvent.DELIVERY_NONE;
+        }
+        return deliveryState;
+    }
 
     static DeliveryStatusStyle deliveryStatusStyle(int deliveryState) {
         switch (deliveryState) {
@@ -172,6 +186,10 @@ public class APRSAdapter extends RecyclerView.Adapter<APRSAdapter.APRSViewHolder
         this.aprsFeed = aprsFeed;
     }
 
+    public void setRetryMessagesEnabled(boolean enabled) {
+        this.retryMessagesEnabled = enabled;
+    }
+
     public String getFeedKey(int position) {
         return aprsFeed != null && position >= 0 && position < aprsFeed.size()
             ? aprsFeed.get(position).feedKey : null;
@@ -217,9 +235,11 @@ public class APRSAdapter extends RecyclerView.Adapter<APRSAdapter.APRSViewHolder
             case AprsEvent.MESSAGE_TYPE:
                 holder.setToCallsign(aprsEvent.getToCallsign());
                 holder.setMsgBody(aprsEvent.getBody());
-                holder.setDeliveryState(aprsEvent.getDeliveryState());
+                int displayedDeliveryState = displayedDeliveryState(
+                    aprsEvent.getDeliveryState(), retryMessagesEnabled);
+                holder.setDeliveryState(displayedDeliveryState);
                 holder.deliveryStatusIcon.setOnClickListener(
-                    aprsEvent.getDeliveryState() == AprsEvent.DELIVERY_PENDING
+                    displayedDeliveryState == AprsEvent.DELIVERY_PENDING
                         && aprsEvent.getNextRetryAtMs() != null
                         ? v -> onPendingMessageTapped.accept(aprsEvent.getId()) : null);
                 break;

@@ -40,6 +40,21 @@ public class APRSAdapterTest {
         assertNull(APRSAdapter.deliveryStatusStyle(AprsEvent.DELIVERY_NONE));
     }
 
+    @Test public void disablingRetriesHidesPendingAndFailedIndicatorsButKeepsAcknowledgements() {
+        assertEquals(AprsEvent.DELIVERY_NONE,
+            APRSAdapter.displayedDeliveryState(AprsEvent.DELIVERY_PENDING, false));
+        assertEquals(AprsEvent.DELIVERY_NONE,
+            APRSAdapter.displayedDeliveryState(AprsEvent.DELIVERY_FAILED, false));
+        assertEquals(AprsEvent.DELIVERY_DELIVERED,
+            APRSAdapter.displayedDeliveryState(AprsEvent.DELIVERY_DELIVERED, false));
+        assertEquals(AprsEvent.DELIVERY_REJECTED,
+            APRSAdapter.displayedDeliveryState(AprsEvent.DELIVERY_REJECTED, false));
+        assertEquals(AprsEvent.DELIVERY_PENDING,
+            APRSAdapter.displayedDeliveryState(AprsEvent.DELIVERY_PENDING, true));
+        assertEquals(AprsEvent.DELIVERY_FAILED,
+            APRSAdapter.displayedDeliveryState(AprsEvent.DELIVERY_FAILED, true));
+    }
+
     @Test public void positionDescriptionsStayOnMapWhileObjectsUseCards() {
         AprsEvent position = AprsEvent.builder()
             .type(AprsEvent.POSITION_TYPE)

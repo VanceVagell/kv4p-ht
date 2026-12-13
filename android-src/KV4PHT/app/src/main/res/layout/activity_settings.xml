@@ -326,6 +326,16 @@
                 </LinearLayout>
 
                 <Switch
+                    android:id="@+id/aprsRetryMessagesSwitch"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/aprs_retry_send"
+                    android:textSize="18dp"
+                    android:textColor="@color/primary"
+                    android:layout_marginTop="8dp"
+                    android:trackTintMode="add"/>
+
+                <Switch
                     android:id="@+id/aprsPositionSwitch"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"

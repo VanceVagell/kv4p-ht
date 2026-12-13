@@ -267,6 +267,8 @@ public class RadioAudioService extends Service {
     private AprsIsClient aprsIsClient;
     private boolean aprsIgateEnabled;
     private boolean aprsIsDisplayEnabled;
+    private volatile boolean aprsRetryMessagesEnabled = true;
+    private boolean aprsRetryMessagesReenablePending;
 
     // === Protocol Handshake ===
     private static final int HELLO_TIMEOUT_MS = 60000;
@@ -420,6 +422,47 @@ public class RadioAudioService extends Service {
         aprsIgateEnabled = enabled;
         executeAprs(() -> aprsController.setIgateEnabled(enabled));
         updateAprsIsConnection();
+    }
+
+    public synchronized void setAprsRetryMessagesEnabled(boolean enabled) {
+        if (!enabled) {
+            aprsRetryMessagesEnabled = false;
+            return;
+        }
+        if (aprsRetryMessagesEnabled || aprsRetryMessagesReenablePending) {
+            return;
+        }
+        aprsRetryMessagesReenablePending = true;
+        long reenabledAtMs = System.currentTimeMillis();
+        if (aprsExecutor == null) {
+            aprsRetryMessagesEnabled = true;
+            aprsRetryMessagesReenablePending = false;
+            return;
+        }
+        executeAprs(() -> {
+            try {
+                failPendingReliableMessagesBefore(reenabledAtMs);
+            } finally {
+                synchronized (RadioAudioService.this) {
+                    // Only messages sent after re-enabling may enter the retry state.
+                    aprsRetryMessagesEnabled = true;
+                    aprsRetryMessagesReenablePending = false;
+                }
+            }
+        });
+    }
+
+    private void failPendingReliableMessagesBefore(long cutoffMs) {
+        RoomAprsRepository repository = aprsRepository;
+        AprsController controller = aprsController;
+        if (repository == null || controller == null) {
+            return;
+        }
+        for (AprsEvent event : repository.loadPendingReliableEvents()) {
+            if (event.getFirstSeenMs() < cutoffMs) {
+                controller.failPendingMessage(event.getId());
+            }
+        }
     }
 
     public void setAprsIsDisplayEnabled(boolean enabled) {
@@ -657,6 +700,11 @@ public class RadioAudioService extends Service {
 
         @Override public AprsController.RfTransmission submitRf(APRSPacket packet, Long requestedFrequencyHz,
                 AprsController.RfTransmissionPurpose purpose) {
+            if (purpose == AprsController.RfTransmissionPurpose.RELIABLE_MESSAGE_RETRY
+                    && !aprsRetryMessagesEnabled) {
+                // The user disabled retries: keep the initial send, but never retransmit.
+                return AprsController.RfTransmission.builder().retryAllowed(false).build();
+            }
             if (!canTransmitAprs()) {
                 return null;
             }

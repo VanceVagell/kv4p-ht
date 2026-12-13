@@ -109,6 +109,7 @@
     <string name="vhf_beacon_frequency">VHF信标频率</string>
     <string name="uhf_beacon_frequency">UHF信标频率</string>
     <string name="aprs_message_filter">消息筛选</string>
+    <string name="aprs_retry_send">重试发送</string>
     <string name="aprs_show_all">显示全部</string>
     <string name="aprs_only_mine">仅显示我的</string>
     <string name="aprs_delivery_pending">消息正在等待确认</string>
