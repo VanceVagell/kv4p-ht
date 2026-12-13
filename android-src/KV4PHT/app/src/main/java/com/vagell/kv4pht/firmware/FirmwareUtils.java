@@ -37,12 +37,12 @@ public final class FirmwareUtils {
 
     private static final AtomicBoolean isFlashing = new AtomicBoolean(false);
 
-    public static final int PACKAGED_FIRMWARE_VER = 18;
+    public static final int PACKAGED_FIRMWARE_VER = 19;
 
     private static final int ESP32_BOOTLOADER = R.raw.bootloader;
     private static final int ESP32_PARTITION_TABLE = R.raw.partitions;
     private static final int ESP32_BOOT_APP_0 = R.raw.boot_app0;
-    private static final int ESP32_APP = R.raw.firmware_v18;
+    private static final int ESP32_APP = R.raw.firmware_v19;
 
     private static final List<FlashRegion> FIRMWARE_REGIONS = List.of(
             FlashRegion.BOOTLOADER,

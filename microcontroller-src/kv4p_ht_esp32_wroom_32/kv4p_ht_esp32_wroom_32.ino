@@ -34,7 +34,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #include "utils.h"
 #include "board.h"
 
-const uint16_t FIRMWARE_VER = 18;
+const uint16_t FIRMWARE_VER = 19;
 
 // Production firmware disables BLE KISS once a USB host starts talking (USB
 // takes precedence over BLE). Developer builds can keep BLE enabled alongside

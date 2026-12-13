@@ -10,8 +10,8 @@ android {
         applicationId "com.vagell.kv4pht"
         minSdk 26
         targetSdk 36
-        versionCode 55
-        versionName "2.1.0.0"
+        versionCode 56
+        versionName "2.1.0.1"
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         javaCompileOptions {
