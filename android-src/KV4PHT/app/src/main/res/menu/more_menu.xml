@@ -1,19 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
 <menu xmlns:android="http://schemas.android.com/apk/res/android">
-    <group>
+    <group android:id="@+id/more_group_radio">
         <item android:id="@+id/import_from_repeaterbook"
             android:title="@string/find_repeaters_menu_item" />
 
         <item android:id="@+id/flash_firmware"
             android:title="@string/flash_firmware_menu_item" android:enabled="false" />
-    </group>
 
-    <group>
         <item android:id="@+id/settings"
             android:title="@string/settings" />
     </group>
 
-    <group>
+    <group android:id="@+id/more_group_community">
+        <item android:id="@+id/community_help"
+            android:title="@string/community_help_menu_item" />
+    </group>
+
+    <group android:id="@+id/more_group_connection">
         <item android:id="@+id/connect_radio"
             android:title="@string/connect_radio" />
     </group>

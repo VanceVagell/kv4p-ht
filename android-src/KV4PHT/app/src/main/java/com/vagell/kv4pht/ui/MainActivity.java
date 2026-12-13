@@ -33,6 +33,7 @@ import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Rect;
 import android.hardware.usb.UsbManager;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -55,6 +56,7 @@ import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.appcompat.view.menu.MenuBuilder;
 import androidx.appcompat.widget.AppCompatButton;
 import androidx.appcompat.widget.PopupMenu;
 import androidx.core.app.NotificationCompat;
@@ -99,6 +101,7 @@ public class MainActivity extends AppCompatActivity {
     private static final String EXTRA_MEMORY_ID = "memoryId";
     private static final String EXTRA_REQUEST_CODE = "requestCode";
     private static final String LOG_TAG = "MainActivity";
+    private static final String DISCORD_INVITE_URL = "https://kv4p.com/discord.html";
 
     private final Handler pttButtonDebounceHandler = new Handler(Looper.getMainLooper());
 
@@ -1907,6 +1910,8 @@ public class MainActivity extends AppCompatActivity {
                             .show();
                 } else if (item.getItemId() == R.id.settings) {
                     startSettingsActivity();
+                } else if (item.getItemId() == R.id.community_help) {
+                    showCommunityHelpDialog();
                 } else if (item.getItemId() == R.id.connect_radio) {
                     startActivity(new Intent(this, ConnectRadioActivity.class));
                 }
@@ -1921,7 +1926,27 @@ public class MainActivity extends AppCompatActivity {
         if (activeRadioLabel != null && !activeRadioLabel.isEmpty()) {
             moreMenu.getMenu().findItem(R.id.connect_radio).setTitle(activeRadioLabel);
         }
+        if (moreMenu.getMenu() instanceof MenuBuilder) {
+            ((MenuBuilder) moreMenu.getMenu()).setGroupDividerEnabled(true);
+        }
         moreMenu.show();
+    }
+
+    private void showCommunityHelpDialog() {
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(getString(R.string.community_help_title))
+                .setMessage(getString(R.string.community_help_message))
+                .setPositiveButton(getString(R.string.open_display), (d, i) -> {
+                    try {
+                        startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(DISCORD_INVITE_URL)));
+                    } catch (Exception e) {
+                        Log.d(LOG_TAG, "Unable to open the Discord invite link.", e);
+                    }
+                })
+                .setNegativeButton(getString(R.string.cancel_display), (d, i) -> {
+                    // Do nothing.
+                })
+                .show();
     }
 
     private boolean canFlashFirmware() {

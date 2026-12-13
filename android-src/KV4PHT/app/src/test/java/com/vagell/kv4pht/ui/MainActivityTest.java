@@ -20,21 +20,29 @@ package com.vagell.kv4pht.ui;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 import android.Manifest;
+import android.content.Intent;
+import android.net.Uri;
+import androidx.appcompat.app.AlertDialog;
+import androidx.appcompat.view.menu.MenuBuilder;
 import androidx.recyclerview.widget.RecyclerView;
 import com.google.android.material.snackbar.Snackbar;
 import com.vagell.kv4pht.R;
 import com.vagell.kv4pht.radio.RadioAudioService;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.util.HashSet;
+import java.util.Set;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.Shadows;
 import org.robolectric.annotation.Config;
+import org.robolectric.shadows.ShadowDialog;
 import org.robolectric.shadows.ShadowLooper;
 
 @RunWith(RobolectricTestRunner.class)
@@ -77,6 +85,39 @@ public class MainActivityTest {
         ShadowLooper.idleMainLooper();
         android.widget.TextView message = activity.findViewById(com.google.android.material.R.id.snackbar_text);
         assertEquals(activity.getString(R.string.can_t_tx_outside_ham_band), message.getText().toString());
+    }
+
+    @Test public void moreMenuItemsAreSplitIntoDividerGroups() {
+        MainActivity activity = Robolectric.buildActivity(MainActivity.class).get();
+        MenuBuilder menu = new MenuBuilder(activity);
+        activity.getMenuInflater().inflate(R.menu.more_menu, menu);
+
+        Set<Integer> groupIds = new HashSet<>();
+        for (int i = 0; i < menu.size(); i++) {
+            groupIds.add(menu.getItem(i).getGroupId());
+        }
+        assertEquals(3, groupIds.size());
+    }
+
+    @Test public void communityHelpDialogOpensDiscordInvite() throws Exception {
+        MainActivity activity = Robolectric.buildActivity(MainActivity.class).get();
+        activity.setContentView(R.layout.activity_main);
+        Method show = MainActivity.class.getDeclaredMethod("showCommunityHelpDialog");
+        show.setAccessible(true);
+        show.invoke(activity);
+        ShadowLooper.idleMainLooper();
+
+        AlertDialog dialog = (AlertDialog) ShadowDialog.getLatestDialog();
+        assertNotNull(dialog);
+        android.widget.TextView message = dialog.findViewById(android.R.id.message);
+        assertEquals(activity.getString(R.string.community_help_message), message.getText().toString());
+
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+        ShadowLooper.idleMainLooper();
+        Intent opened = Shadows.shadowOf(activity).getNextStartedActivity();
+        assertNotNull(opened);
+        assertEquals(Intent.ACTION_VIEW, opened.getAction());
+        assertEquals(Uri.parse("https://kv4p.com/discord.html"), opened.getData());
     }
 
     @Test public void missingRadioSnackbarTracksBottomNavigation() throws Exception {
