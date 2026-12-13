@@ -99,6 +99,14 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
 
+      - name: Cache Robolectric android-all jars
+        uses: actions/cache@v6
+        with:
+          path: ~/.m2/repository/org/robolectric/android-all-instrumented
+          key: ${{ runner.os }}-robolectric-4.17-${{ hashFiles('android-src/KV4PHT/app/src/test/**/*.java') }}
+          restore-keys: |
+            ${{ runner.os }}-robolectric-4.17-
+
       - name: Build and test the Android app
         working-directory: android-src/KV4PHT
         run: ./gradlew :app:compileDebugJavaWithJavac :app:testDebugUnitTest :app:assembleDebug

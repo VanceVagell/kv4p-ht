@@ -78,6 +78,13 @@ jobs:
           path: ~/.gradle/caches
           key: ${{ runner.os }}-gradle-${{ hashFiles('**/*.gradle') }}
           restore-keys: ${{ runner.os }}-gradle
+      - name: Cache Robolectric android-all jars
+        uses: actions/cache@v6
+        with:
+          path: ~/.m2/repository/org/robolectric/android-all-instrumented
+          key: ${{ runner.os }}-robolectric-4.17-${{ hashFiles('android-src/KV4PHT/app/src/test/**/*.java') }}
+          restore-keys: |
+            ${{ runner.os }}-robolectric-4.17-
       - name: Grant execute permission for gradlew
         run: chmod +x ./gradlew
       - name: Download PR firmware
