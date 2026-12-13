@@ -63,10 +63,9 @@ enum SndCommand {
   COMMAND_WINDOW_UPDATE  = 0x09,
   COMMAND_DEVICE_STATE   = 0x0B, // [COMMAND_DEVICE_STATE(DeviceState)]
   COMMAND_RX_DIGITAL     = 0x0E, // [COMMAND_RX_DIGITAL(7-byte Codec2 1300 frame)]
-  COMMAND_DEVICE_IDENTITY = 0x10, // [uint32 chipId, uint8 nameLen, char name[nameLen]]
 };
 
-// COMMAND_HELLO parameters: Version + initial DeviceState
+// COMMAND_HELLO parameters: Version + initial DeviceState + device name
 struct [[gnu::packed]] Version {
   uint16_t     ver;
   char         radioModuleStatus;
@@ -81,18 +80,12 @@ REQUIRE_TRIVIALLY_COPYABLE(Version);
 #define FEATURE_HAS_PHY_PTT (1 << 1)
 #define FEATURE_HAS_ESP32_AFSK (1 << 2)
 #define FEATURE_HAS_FREEDV_2400B (1 << 3)
-#define FEATURE_HAS_DEVICE_IDENTITY (1 << 4)
 #define FEATURE_HAS_NVS_STATUS (1 << 5)
 #define FEATURE_NVS_MISSING    (1 << 6)
 
 inline uint8_t nvsStatusFeatureBits(bool nvsMissing) {
   return FEATURE_HAS_NVS_STATUS | (nvsMissing ? FEATURE_NVS_MISSING : 0);
 }
-
-// COMMAND_DEVICE_IDENTITY payload: uint32 chipId, uint8 nameLen, UTF-8 name.
-// The name is length-prefixed and bounded so the frame stays small.
-static constexpr size_t DEVICE_IDENTITY_HEADER_LEN = 5;
-static constexpr size_t DEVICE_IDENTITY_MAX_NAME_LEN = 24;
 
 #define HOST_STATE_RADIO_CONFIG_VALID (1 << 0)
 #define HOST_STATE_PTT_REQUESTED      (1 << 1)
@@ -355,27 +348,7 @@ void inline sendKv4pVendorFrame(uint8_t kv4pCommand, const uint8_t *payload, siz
   }
 }
 
-void inline sendDeviceIdentity(Stream &out, uint32_t chipId, const char *name) {
-  uint8_t payload[DEVICE_IDENTITY_HEADER_LEN + DEVICE_IDENTITY_MAX_NAME_LEN];
-  payload[0] = (uint8_t)(chipId & 0xFF);
-  payload[1] = (uint8_t)((chipId >> 8) & 0xFF);
-  payload[2] = (uint8_t)((chipId >> 16) & 0xFF);
-  payload[3] = (uint8_t)((chipId >> 24) & 0xFF);
-  size_t nameLen = 0;
-  if (name != nullptr) {
-    while (name[nameLen] != '\0' && nameLen < DEVICE_IDENTITY_MAX_NAME_LEN) {
-      ++nameLen;
-    }
-  }
-  payload[4] = (uint8_t)nameLen;
-  if (nameLen > 0) {
-    memcpy(payload + DEVICE_IDENTITY_HEADER_LEN, name, nameLen);
-  }
-  sendKv4pVendorFrame(out, COMMAND_DEVICE_IDENTITY, payload,
-                      DEVICE_IDENTITY_HEADER_LEN + nameLen);
-}
-
-void inline sendHello(Stream &out, uint16_t ver, char radioModuleStatus, size_t windowSize, RfModuleType rfModuleType, float minRadioFreq, float maxRadioFreq, uint8_t features, const DeviceState &deviceState) {
+void inline sendHello(Stream &out, uint16_t ver, char radioModuleStatus, size_t windowSize, RfModuleType rfModuleType, float minRadioFreq, float maxRadioFreq, uint8_t features, const DeviceState &deviceState, const char *name) {
   Hello params = {
     .version = {
       .ver = ver,
@@ -388,11 +361,25 @@ void inline sendHello(Stream &out, uint16_t ver, char radioModuleStatus, size_t 
     },
     .deviceState = deviceState,
   };
-  sendKv4pVendorFrame(out, COMMAND_HELLO, (uint8_t*) &params, sizeof(params));
+  // The device name follows the fixed Hello fields as a length-prefixed UTF-8
+  // string. The name is not null-terminated on the wire.
+  uint8_t payload[sizeof(Hello) + 1 + KV4P_DEVICE_NAME_MAX_LEN];
+  memcpy(payload, &params, sizeof(params));
+  size_t nameLen = 0;
+  if (name != nullptr) {
+    while (name[nameLen] != '\0' && nameLen < KV4P_DEVICE_NAME_MAX_LEN) {
+      ++nameLen;
+    }
+  }
+  payload[sizeof(Hello)] = (uint8_t)nameLen;
+  if (nameLen > 0) {
+    memcpy(payload + sizeof(Hello) + 1, name, nameLen);
+  }
+  sendKv4pVendorFrame(out, COMMAND_HELLO, payload, sizeof(Hello) + 1 + nameLen);
 }
 
-void inline sendHello(ProtocolSession &session, uint16_t ver, char radioModuleStatus, RfModuleType rfModuleType, float minRadioFreq, float maxRadioFreq, uint8_t features, const DeviceState &deviceState) {
-  sendHello(*session.stream, ver, radioModuleStatus, session.windowSize, rfModuleType, minRadioFreq, maxRadioFreq, features, deviceState);
+void inline sendHello(ProtocolSession &session, uint16_t ver, char radioModuleStatus, RfModuleType rfModuleType, float minRadioFreq, float maxRadioFreq, uint8_t features, const DeviceState &deviceState, const char *name) {
+  sendHello(*session.stream, ver, radioModuleStatus, session.windowSize, rfModuleType, minRadioFreq, maxRadioFreq, features, deviceState, name);
 }
 
 void inline sendDeviceState(Stream &out, const DeviceState &state) {

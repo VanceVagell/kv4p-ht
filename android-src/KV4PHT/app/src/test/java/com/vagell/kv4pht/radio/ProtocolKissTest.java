@@ -495,7 +495,7 @@ public class ProtocolKissTest {
         versionPayload.put((byte) 1);
         versionPayload.putFloat(400.0f);
         versionPayload.putFloat(480.0f);
-        versionPayload.put((byte) 0x7B);
+        versionPayload.put((byte) 0x6B);
 
         java.util.Optional<Protocol.FirmwareVersion> parsed = Protocol.FirmwareVersion.from(versionPayload, 0, versionPayload.array().length);
 
@@ -508,7 +508,6 @@ public class ProtocolKissTest {
         assertTrue(parsed.get().isHasHl());
         assertTrue(parsed.get().isHasPhysPtt());
         assertTrue(parsed.get().isHasFreeDv2400b());
-        assertTrue(parsed.get().isHasDeviceIdentity());
         assertTrue(parsed.get().isHasNvsStatus());
         assertTrue(parsed.get().isNvsMissing());
     }
@@ -539,67 +538,79 @@ public class ProtocolKissTest {
     }
 
     @Test
-    public void deviceIdentityParsesChipIdAndUtf8Name() {
-        assertEquals(0x10, Protocol.RcvCommand.COMMAND_DEVICE_IDENTITY.getValue());
-        byte[] name = "kv4p-ACB71C".getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        ByteBuffer identityPayload = ByteBuffer.allocate(5 + name.length)
+    public void helloParsesLengthPrefixedUtf8DeviceName() {
+        byte[] name = "kv4p-vhf-ACB71C".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        ByteBuffer helloPayload = ByteBuffer.allocate(43 + 1 + name.length)
                 .order(ByteOrder.LITTLE_ENDIAN);
-        identityPayload.putInt(0x00ACB71C);
-        identityPayload.put((byte) name.length);
-        identityPayload.put(name);
+        helloPayload.putShort((short) 19);
+        helloPayload.put((byte) 'f');
+        helloPayload.putInt(2048);
+        helloPayload.put((byte) 0);
+        helloPayload.putFloat(134.0f);
+        helloPayload.putFloat(174.0f);
+        helloPayload.put((byte) 0);
+        helloPayload.putInt(9);
+        helloPayload.putInt(42);
+        helloPayload.putShort((short) Protocol.HOST_STATE_RADIO_CONFIG_VALID);
+        helloPayload.put(Protocol.DRA818_12K5);
+        helloPayload.putFloat(144.3900f);
+        helloPayload.putFloat(144.3900f);
+        helloPayload.put((byte) 4);
+        helloPayload.put((byte) 5);
+        helloPayload.put((byte) 6);
+        helloPayload.put((byte) 'f');
+        helloPayload.put((byte) Protocol.DeviceMode.DEVICE_MODE_STOPPED.getValue());
+        helloPayload.put((byte) 0);
+        helloPayload.put((byte) 123);
+        helloPayload.put((byte) name.length);
+        helloPayload.put(name);
 
-        java.util.Optional<Protocol.DeviceIdentity> parsed = Protocol.DeviceIdentity.from(
-                identityPayload, 0, identityPayload.array().length);
+        java.util.Optional<Protocol.Hello> parsed = Protocol.Hello.from(
+                helloPayload, 0, helloPayload.array().length);
 
         assertTrue(parsed.isPresent());
-        assertEquals(0x00ACB71CL, parsed.get().getChipId());
-        assertEquals("kv4p-ACB71C", parsed.get().getName());
+        assertEquals(19, parsed.get().getVersion().getVer());
+        assertEquals("kv4p-vhf-ACB71C", parsed.get().getName());
     }
 
     @Test
-    public void deviceIdentityRejectsMalformedPayloadsWithoutThrowing() {
-        ByteBuffer valid = ByteBuffer.allocate(5 + 4).order(ByteOrder.LITTLE_ENDIAN);
-        valid.putInt(0x01020304);
-        valid.put((byte) 4);
-        valid.put(new byte[]{'k', 'v', '4', 'p'});
+    public void helloRejectsMissingOrMalformedDeviceNameWithoutThrowing() {
+        ByteBuffer fixed = ByteBuffer.allocate(43).order(ByteOrder.LITTLE_ENDIAN);
+        fixed.putShort((short) 19);
+        fixed.put((byte) 'f');
+        fixed.putInt(2048);
+        fixed.put((byte) 0);
+        fixed.putFloat(134.0f);
+        fixed.putFloat(174.0f);
+        fixed.put((byte) 0);
 
-        assertFalse(Protocol.DeviceIdentity.from(null, 0, 9).isPresent());
-        assertFalse(Protocol.DeviceIdentity.from(valid, 0, 4).isPresent());
-        assertFalse(Protocol.DeviceIdentity.from(valid, 0, 10).isPresent());
-        assertFalse(Protocol.DeviceIdentity.from(valid, 0, 8).isPresent());
-        assertFalse(Protocol.DeviceIdentity.from(valid, -1, 9).isPresent());
+        assertFalse(Protocol.Hello.from(null, 0, 43).isPresent());
+        assertFalse(Protocol.Hello.from(fixed, 0, 42).isPresent());
+        assertFalse(Protocol.Hello.from(fixed, -1, 43).isPresent());
 
-        ByteBuffer oversizedName = ByteBuffer.allocate(5 + 25).order(ByteOrder.LITTLE_ENDIAN);
-        oversizedName.putInt(1);
+        ByteBuffer emptyName = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN);
+        emptyName.put(fixed.array());
+        emptyName.put((byte) 0);
+        assertFalse(Protocol.Hello.from(emptyName, 0, 44).isPresent());
+
+        ByteBuffer truncatedName = ByteBuffer.allocate(45).order(ByteOrder.LITTLE_ENDIAN);
+        truncatedName.put(fixed.array());
+        truncatedName.put((byte) 4);
+        truncatedName.put((byte) 'k');
+        assertFalse(Protocol.Hello.from(truncatedName, 0, 45).isPresent());
+
+        ByteBuffer oversizedName = ByteBuffer.allocate(43 + 1 + 25)
+                .order(ByteOrder.LITTLE_ENDIAN);
+        oversizedName.put(fixed.array());
         oversizedName.put((byte) 25);
-        assertFalse(Protocol.DeviceIdentity.from(oversizedName, 0, 30).isPresent());
-    }
-
-    @Test
-    public void deviceIdentityVendorFrameDispatchesToCommandCallback() {
-        byte[] name = "kv4p-ACB71C".getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        ByteBuffer identityPayload = ByteBuffer.allocate(5 + name.length)
-                .order(ByteOrder.LITTLE_ENDIAN);
-        identityPayload.putInt(0x00ACB71C);
-        identityPayload.put((byte) name.length);
-        identityPayload.put(name);
-        byte[] frame = buildKissFrame(Protocol.KISS_CMD_SETHARDWARE,
-                buildKv4pVendorPayload(Protocol.RcvCommand.COMMAND_DEVICE_IDENTITY.getValue(),
-                        identityPayload.array()));
-
-        newParser().processBytes(frame);
-
-        assertTrue(called);
-        assertEquals(Protocol.RcvCommand.COMMAND_DEVICE_IDENTITY, command);
-        java.util.Optional<Protocol.DeviceIdentity> parsed = Protocol.DeviceIdentity.from(
-                ByteBuffer.wrap(payload).order(ByteOrder.LITTLE_ENDIAN), 0, payloadLen);
-        assertTrue(parsed.isPresent());
-        assertEquals("kv4p-ACB71C", parsed.get().getName());
+        assertFalse(Protocol.Hello.from(oversizedName, 0, 69).isPresent());
     }
 
     @Test
     public void helloCarriesVersionAndInitialDeviceStatePayload() {
-        java.nio.ByteBuffer helloPayload = java.nio.ByteBuffer.allocate(43).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        byte[] name = "kv4p-vhf-ACB71C".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        java.nio.ByteBuffer helloPayload = java.nio.ByteBuffer.allocate(43 + 1 + name.length)
+                .order(java.nio.ByteOrder.LITTLE_ENDIAN);
         helloPayload.putShort((short) 16);
         helloPayload.put((byte) 'f');
         helloPayload.putInt(2048);
@@ -620,6 +631,8 @@ public class ProtocolKissTest {
         helloPayload.put((byte) Protocol.DeviceMode.DEVICE_MODE_STOPPED.getValue());
         helloPayload.put((byte) 0);
         helloPayload.put((byte) 123);
+        helloPayload.put((byte) name.length);
+        helloPayload.put(name);
         byte[] frame = buildKissFrame(
             Protocol.KISS_CMD_SETHARDWARE,
             buildKv4pVendorPayload(Protocol.RcvCommand.COMMAND_HELLO.getValue(), helloPayload.array()));
@@ -639,6 +652,7 @@ public class ProtocolKissTest {
         assertEquals(9, parsed.get().getDeviceState().getAppliedSequence());
         assertEquals(42, parsed.get().getDeviceState().getMemoryId());
         assertEquals(123, parsed.get().getDeviceState().getLatestRssi());
+        assertEquals("kv4p-vhf-ACB71C", parsed.get().getName());
     }
 
     @Test
@@ -680,7 +694,7 @@ public class ProtocolKissTest {
     }
 
     @Test
-    public void helloRequiresVersionAndDeviceState() {
+    public void helloRequiresVersionDeviceStateAndName() {
         java.nio.ByteBuffer versionOnly = java.nio.ByteBuffer.allocate(17).order(java.nio.ByteOrder.LITTLE_ENDIAN);
         versionOnly.putShort((short) 16);
         versionOnly.put((byte) 'f');
@@ -693,7 +707,9 @@ public class ProtocolKissTest {
         assertTrue(Protocol.FirmwareVersion.from(versionOnly, 0, versionOnly.array().length).isPresent());
         assertFalse(Protocol.Hello.from(versionOnly, 0, versionOnly.array().length).isPresent());
 
-        java.nio.ByteBuffer withDeviceState = java.nio.ByteBuffer.allocate(43).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        byte[] name = "kv4p-vhf-ACB71C".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        java.nio.ByteBuffer withDeviceState = java.nio.ByteBuffer.allocate(43 + 1 + name.length)
+                .order(java.nio.ByteOrder.LITTLE_ENDIAN);
         withDeviceState.put(versionOnly.array());
         withDeviceState.putInt(9);
         withDeviceState.putInt(42);
@@ -709,6 +725,11 @@ public class ProtocolKissTest {
         withDeviceState.put((byte) 0);
         withDeviceState.put((byte) 123);
 
+        assertFalse(Protocol.Hello.from(withDeviceState, 0, 43).isPresent());
+
+        withDeviceState.put((byte) name.length);
+        withDeviceState.put(name);
+
         java.util.Optional<Protocol.Hello> parsedWithDeviceState =
             Protocol.Hello.from(withDeviceState, 0, withDeviceState.array().length);
 
@@ -716,6 +737,7 @@ public class ProtocolKissTest {
         assertEquals(16, parsedWithDeviceState.get().getVersion().getVer());
         assertNotNull(parsedWithDeviceState.get().getDeviceState());
         assertEquals(42, parsedWithDeviceState.get().getDeviceState().getMemoryId());
+        assertEquals("kv4p-vhf-ACB71C", parsedWithDeviceState.get().getName());
     }
 
     @Test

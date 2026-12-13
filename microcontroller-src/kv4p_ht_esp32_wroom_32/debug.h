@@ -154,7 +154,8 @@ void printEnvironment() {
   _LOGI("PSRAM size: %d", ESP.getPsramSize());
   _LOGI("FLASH size: %d", ESP.getFlashChipSize());
   _LOGI("EFUSE mac: 0x%llx", ESP.getEfuseMac());
-  _LOGI("BT Device Name: kv4p-%06X", bluetoothDeviceId());
+  _LOGI("Device Name: kv4p-%s-%06X",
+        hw.rfModuleType == RF_SA818_UHF ? "uhf" : "vhf", bluetoothDeviceId());
   _LOGI("---");
 #endif  
 }

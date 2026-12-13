@@ -158,31 +158,25 @@ public class RadioAudioServiceTest {
         }
     }
 
-    @Test public void usbIdentityUsesPairedRadioShortNameForMatchingChipId() {
-        Protocol.DeviceIdentity identity = Protocol.DeviceIdentity.builder()
-                .chipId(0x00ACB71CL)
-                .name("kv4p-ACB71C")
-                .build();
+    @Test public void usbHelloNameUsesPairedRadioNameForMatchingName() {
         List<PairedRadio> paired = Arrays.asList(
-                new PairedRadio("AA:BB:CC:DD:EE:FF", "kv4p-OTHER", 0x00000001L),
-                new PairedRadio("11:22:33:44:55:66", "kv4p-ACB71C", 0x00ACB71CL));
+                new PairedRadio("AA:BB:CC:DD:EE:FF", "kv4p-uhf-OTHER"),
+                new PairedRadio("11:22:33:44:55:66", "kv4p-vhf-ACB71C"));
 
-        assertEquals("kv4p-ACB71C",
-                RadioAudioService.usbDisplayNameForIdentity("kv4p HT", identity, paired));
+        assertEquals("kv4p-vhf-ACB71C",
+                RadioAudioService.usbDisplayNameForName("kv4p HT", "kv4p-vhf-ACB71C", paired));
     }
 
-    @Test public void usbIdentityFallsBackToIdentityNameThenGenericName() {
-        Protocol.DeviceIdentity identity = Protocol.DeviceIdentity.builder()
-                .chipId(0x00ACB71CL)
-                .name("kv4p-ACB71C")
-                .build();
+    @Test public void usbHelloNameFallsBackToNameThenGenericName() {
         List<PairedRadio> paired = Arrays.asList(
-                new PairedRadio("AA:BB:CC:DD:EE:FF", "kv4p-OTHER", 0x00000001L));
+                new PairedRadio("AA:BB:CC:DD:EE:FF", "kv4p-uhf-OTHER"));
 
-        assertEquals("kv4p-ACB71C",
-                RadioAudioService.usbDisplayNameForIdentity("kv4p HT", identity, paired));
+        assertEquals("kv4p-vhf-ACB71C",
+                RadioAudioService.usbDisplayNameForName("kv4p HT", "kv4p-vhf-ACB71C", paired));
         assertEquals("kv4p HT",
-                RadioAudioService.usbDisplayNameForIdentity("kv4p HT", null, paired));
+                RadioAudioService.usbDisplayNameForName("kv4p HT", null, paired));
+        assertEquals("kv4p HT",
+                RadioAudioService.usbDisplayNameForName("kv4p HT", "", paired));
     }
 
     @Test public void startupRejectsTuningUntilInitializationFinishes() {

@@ -245,7 +245,7 @@ public class RadioAudioService extends Service {
     private final Map<String, Long> suppressedBleLastSeen = new HashMap<>();
     private final Map<String, FirmwareStatus> firmwareStatusByDevice = new HashMap<>();
     private final Map<String, NvsStatus> nvsStatusByDevice = new HashMap<>();
-    private final Map<String, Protocol.DeviceIdentity> deviceIdentityByDeviceId = new HashMap<>();
+    private final Map<String, String> radioNameByDeviceId = new HashMap<>();
     private volatile List<PairedRadio> pairedRadios = Collections.emptyList();
     private PairedRadioStore pairedRadioStore;
     private ExecutorService connectionStoreExecutor;
@@ -1823,13 +1823,9 @@ public class RadioAudioService extends Service {
             return;
         }
         handler.post(() -> {
-            Protocol.DeviceIdentity identity = deviceIdentityByDeviceId.get(address);
-            String name = identity != null && !identity.getName().isEmpty()
-                    ? identity.getName()
-                    : (bleScanner != null ? bleScanner.getDisplayName(address) : address);
-            long chipId = identity != null ? identity.getChipId() : 0;
+            String name = bleScanner != null ? bleScanner.getDisplayName(address) : address;
             pairedRadios = Collections.unmodifiableList(
-                    withPairedRadio(pairedRadios, address, name, chipId));
+                    withPairedRadio(pairedRadios, address, name));
             suppressedBleAddresses.remove(address);
             suppressedBleLastSeen.remove(address);
             persistPairedRadios();
@@ -1882,38 +1878,38 @@ public class RadioAudioService extends Service {
         if (transport.getLinkType() == RadioLinkType.USB) {
             return usbDisplayNameForId(transport.getDeviceId());
         }
-        Protocol.DeviceIdentity identity = deviceIdentityByDeviceId.get(transport.getDeviceId());
-        if (identity != null && !identity.getName().isEmpty()) {
-            return identity.getName();
+        String name = radioNameByDeviceId.get(transport.getDeviceId());
+        if (name != null && !name.isEmpty()) {
+            return name;
         }
         return transport.getDisplayName();
     }
 
     private String usbDisplayNameForId(String deviceId) {
-        return usbDisplayNameForIdentity(getString(R.string.kv4p_ht),
-                deviceIdentityByDeviceId.get(deviceId), pairedRadios);
+        return usbDisplayNameForName(getString(R.string.kv4p_ht),
+                radioNameByDeviceId.get(deviceId), pairedRadios);
     }
 
-    static String usbDisplayNameForIdentity(String fallback, Protocol.DeviceIdentity identity,
+    static String usbDisplayNameForName(String fallback, String name,
             List<PairedRadio> pairedRadios) {
-        if (identity != null) {
-            PairedRadio paired = pairedRadioForChipId(pairedRadios, identity.getChipId());
-            if (paired != null && !paired.getName().isEmpty()) {
-                return paired.getName();
-            }
-            if (!identity.getName().isEmpty()) {
-                return identity.getName();
-            }
+        if (name == null || name.isEmpty()) {
+            return fallback;
         }
-        return fallback;
+        // USB and BLE radios share the same HELLO device name. Reusing a paired BLE
+        // radio's stored name keeps the two transports labelled identically.
+        PairedRadio paired = pairedRadioForName(pairedRadios, name);
+        if (paired != null && !paired.getName().isEmpty()) {
+            return paired.getName();
+        }
+        return name;
     }
 
-    private static PairedRadio pairedRadioForChipId(List<PairedRadio> radios, long chipId) {
-        if (radios == null || chipId == 0) {
+    private static PairedRadio pairedRadioForName(List<PairedRadio> radios, String name) {
+        if (radios == null || name == null || name.isEmpty()) {
             return null;
         }
         for (PairedRadio radio : radios) {
-            if (radio.getChipId() == chipId) {
+            if (name.equals(radio.getName())) {
                 return radio;
             }
         }
@@ -1945,7 +1941,7 @@ public class RadioAudioService extends Service {
         connectingLink = RadioLinkType.NONE;
         RadioTransport transport = activeTransport.getAndSet(null);
         if (transport != null) {
-            deviceIdentityByDeviceId.remove(transport.getDeviceId());
+            radioNameByDeviceId.remove(transport.getDeviceId());
             try {
                 transport.close();
             } catch (Exception ignored) {
@@ -2228,18 +2224,17 @@ public class RadioAudioService extends Service {
     }
 
     private List<PairedRadio> withPairedRadio(List<PairedRadio> current, String address,
-            String name, long chipId) {
+            String name) {
         List<PairedRadio> result = new ArrayList<>(current);
         for (int i = 0; i < result.size(); i++) {
             PairedRadio existing = result.get(i);
             if (existing.getAddress().equals(address)) {
                 String nextName = name == null || name.isEmpty() ? existing.getName() : name;
-                long nextChipId = chipId != 0 ? chipId : existing.getChipId();
-                result.set(i, new PairedRadio(address, nextName, nextChipId));
+                result.set(i, new PairedRadio(address, nextName));
                 return result;
             }
         }
-        result.add(new PairedRadio(address, name, chipId));
+        result.add(new PairedRadio(address, name));
         return result;
     }
 
@@ -2533,7 +2528,7 @@ public class RadioAudioService extends Service {
                 lastConnectionError = null;
                 firmwareStatusByDevice.put(transport.getDeviceId(), FirmwareStatus.UNKNOWN);
                 nvsStatusByDevice.put(transport.getDeviceId(), NvsStatus.UNKNOWN);
-                deviceIdentityByDeviceId.remove(transport.getDeviceId());
+                radioNameByDeviceId.remove(transport.getDeviceId());
                 callbacks.hideSnackBar();
                 hostToEsp32 = new Protocol.Sender(transport::writeAsync);
                 radioModule.attachSender(hostToEsp32);
@@ -2743,10 +2738,9 @@ public class RadioAudioService extends Service {
         markActiveFirmwareStatus(FirmwareStatus.OK);
         callbacks.setRadioType(getRadioType());
         updateTxLimitsForBand();
-    }
 
-    void handleDeviceIdentity(Protocol.DeviceIdentity identity) {
-        if (identity == null) {
+        String name = hello.getName();
+        if (name == null || name.isEmpty()) {
             return;
         }
         RadioTransport transport = activeTransport.get();
@@ -2754,10 +2748,9 @@ public class RadioAudioService extends Service {
             return;
         }
         String deviceId = transport.getDeviceId();
-        deviceIdentityByDeviceId.put(deviceId, identity);
+        radioNameByDeviceId.put(deviceId, name);
         if (transport.getLinkType() == RadioLinkType.BLE && isPaired(deviceId)) {
-            List<PairedRadio> updated = withPairedRadio(pairedRadios, deviceId,
-                    identity.getName(), identity.getChipId());
+            List<PairedRadio> updated = withPairedRadio(pairedRadios, deviceId, name);
             if (!updated.equals(pairedRadios)) {
                 pairedRadios = Collections.unmodifiableList(updated);
                 persistPairedRadios();
@@ -3147,10 +3140,6 @@ public class RadioAudioService extends Service {
 
             case COMMAND_DEVICE_STATE:
                 Protocol.DeviceState.from(param, offset, len).ifPresent(this::handleDeviceState);
-                break;
-
-            case COMMAND_DEVICE_IDENTITY:
-                Protocol.DeviceIdentity.from(param, offset, len).ifPresent(this::handleDeviceIdentity);
                 break;
 
             default:

@@ -6,10 +6,12 @@ The KV4P-HT protocol defines the communication interface between the microcontro
 
 ## Protocol Changelog
 
-### v2.1.0.0 (FW: 18)
+### v2.1.0.1 (FW: 19)
 
 * Firmware disables BLE KISS advertising and rejects new BLE connections once a USB host starts talking. USB takes precedence over BLE; switching back to BLE requires a power cycle (unplug/replug), consistent with the one-active-radio policy. Developer builds can compile with `-DKV4P_ALLOW_BLE_WITH_USB=1` to keep BLE enabled alongside USB (see `microcontroller-src/README.md`).
-* Added `COMMAND_DEVICE_IDENTITY` (`0x10`) with the stable chip ID and short device name, sent after HELLO on USB, Bluetooth Classic, and BLE. `FEATURE_HAS_DEVICE_IDENTITY` advertises support. The message is additive; KISS-only clients can ignore it.
+* `COMMAND_HELLO` now includes the device name as a length-prefixed UTF-8 string after the fixed version/status and initial `DeviceState` payload. The name is sent on USB, Bluetooth Classic, and BLE.
+* Removed `COMMAND_DEVICE_IDENTITY` (`0x10`) and `FEATURE_HAS_DEVICE_IDENTITY` (`1 << 4`). Hosts should read the name from `COMMAND_HELLO` instead.
+* Device names now include the RF band: `kv4p-vhf-XXXXXX` or `kv4p-uhf-XXXXXX`. The same name is used across USB, Bluetooth Classic, and BLE, and Android correlates USB and BLE radios by name.
 * Added NVS status reporting to the HELLO feature byte. `FEATURE_HAS_NVS_STATUS` advertises support and `FEATURE_NVS_MISSING` indicates that the hardware configuration was absent when the firmware booted, even if firmware subsequently saved a fallback configuration. Android uses this to offer a combined NVS + firmware flash.
 * Live voice audio changed from Opus on command `0x07` to 16 kHz 4-bit ADPCM on command `0x0C`.
 * Added FreeDV 2400B digital voice negotiation with `FEATURE_HAS_FREEDV_2400B` and `HOST_STATE_FREEDV_2400B`. When enabled, 7-byte Codec2 1300 frames use `COMMAND_HOST_TX_DIGITAL` and `COMMAND_RX_DIGITAL` (`0x0E`) instead of ADPCM audio.
@@ -137,12 +139,11 @@ Audio command ID `0x07` was used by the historical Opus voice stream. Current fi
 | `0x03`       | `COMMAND_DEBUG_WARN`    | Sends debug warning message                 |
 | `0x04`       | `COMMAND_DEBUG_DEBUG`   | Sends debug debug-level message             |
 | `0x05`       | `COMMAND_DEBUG_TRACE`   | Sends debug trace message                   |
-| `0x06`       | `COMMAND_HELLO`         | Hello handshake message with version/status and initial device state |
+| `0x06`       | `COMMAND_HELLO`         | Hello handshake with version/status, initial device state, and device name |
 | `0x0C`       | `COMMAND_RX_AUDIO`      | Sends Rx 4-bit ADPCM audio data (payload required) |
 | `0x09`       | `COMMAND_WINDOW_UPDATE` | Updates available receive window            |
 | `0x0B`       | `COMMAND_DEVICE_STATE`  | Applied radio/control state snapshot         |
 | `0x0E`       | `COMMAND_RX_DIGITAL`    | Sends one demodulated 7-byte Codec2 1300 frame |
-| `0x10`       | `COMMAND_DEVICE_IDENTITY` | Stable chip ID and short device name        |
 
 ## Command Parameters
 
@@ -165,7 +166,6 @@ typedef struct version Version;
 #define FEATURE_HAS_PHY_PTT (1 << 1)
 #define FEATURE_HAS_ESP32_AFSK (1 << 2)
 #define FEATURE_HAS_FREEDV_2400B (1 << 3)
-#define FEATURE_HAS_DEVICE_IDENTITY (1 << 4)
 #define FEATURE_HAS_NVS_STATUS (1 << 5)
 #define FEATURE_NVS_MISSING    (1 << 6)
 
@@ -174,20 +174,17 @@ struct hello {
   DeviceState deviceState;
 } __attribute__((__packed__));
 typedef struct hello Hello;
+
+// The fixed Hello struct is followed by:
+//   uint8_t nameLen;              // 1..24
+//   char    name[nameLen];        // UTF-8, not null-terminated
 ```
 
-Firmware sends `COMMAND_HELLO(Hello)` after boot-time radio initialization. Android validates the version/status fields, adopts `minRadioFreq`/`maxRadioFreq` as the module's usable RX range, and seeds its initial radio-module state from the appended `DeviceState`. Android also uses `FEATURE_NVS_MISSING` to prompt for a combined NVS and firmware flash when the radio booted without an explicit hardware configuration.
+The total Hello payload is 44 to 67 bytes: 43 fixed bytes, one name-length byte, and 1 to 24 name bytes.
 
-### `COMMAND_DEVICE_IDENTITY` Parameters
+Firmware sends `COMMAND_HELLO` after boot-time radio initialization. The payload starts with the fixed `Version` and `DeviceState` fields shown above, followed by the device name. Android validates the version/status fields, adopts `minRadioFreq`/`maxRadioFreq` as the module's usable RX range, seeds its initial radio-module state from the appended `DeviceState`, and uses the name to label the radio. Android also uses `FEATURE_NVS_MISSING` to prompt for a combined NVS and firmware flash when the radio booted without an explicit hardware configuration.
 
-Sent immediately after `COMMAND_HELLO` on USB, Bluetooth Classic, and BLE:
-
-```c
-// uint32 chipId (little-endian), uint8 nameLen, UTF-8 name[nameLen]
-// nameLen is 0..24; total payload is 5 + nameLen bytes.
-```
-
-`chipId` is the same stable 24-bit value used to build the `kv4p-XXXXXX` Bluetooth name. Android uses it to correlate a USB connection with a previously paired Bluetooth radio so the USB row and overflow-menu label can show the short name. The message is optional metadata: KISS-only hosts can ignore it, and apps should use `FEATURE_HAS_DEVICE_IDENTITY` to detect support rather than relying on the firmware version alone.
+The device name is the same string on USB, Bluetooth Classic, and BLE, and includes the RF band, for example `kv4p-vhf-A1B2C3` or `kv4p-uhf-A1B2C3`. The suffix is the stable 24-bit chip ID. Android uses the name to correlate a USB connection with a previously paired Bluetooth radio so both transports show the same label. Names are limited to 24 UTF-8 bytes so the full name still fits in a BLE scan response.
 
 ### `COMMAND_HOST_DESIRED_STATE` Parameters
 

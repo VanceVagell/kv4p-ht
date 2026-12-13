@@ -27,10 +27,9 @@ public final class Protocol {
     // APRS maximum AX.25 UI frame excluding the FCS: ten 7-byte address fields,
     // control/PID, and a 256-byte information field.
     public static final int AX25_MAX_KISS_DATA_LEN = (10 * 7) + 2 + 256;
-    // COMMAND_DEVICE_IDENTITY payload: uint32 chipId + uint8 nameLen + name.
-    static final int DEVICE_IDENTITY_HEADER_LEN = 5;
-    static final int DEVICE_IDENTITY_MAX_NAME_LEN = 24;
-    static final int FEATURE_HAS_DEVICE_IDENTITY = 1 << 4;
+    // COMMAND_HELLO appends a uint8 nameLen and a UTF-8 device name after the
+    // fixed Version + DeviceState payload.
+    static final int HELLO_MAX_NAME_LEN = 24;
     static final int FEATURE_HAS_NVS_STATUS = 1 << 5;
     static final int FEATURE_NVS_MISSING = 1 << 6;
 
@@ -87,8 +86,7 @@ public final class Protocol {
         COMMAND_RX_AUDIO(0x0C),         // [COMMAND_RX_AUDIO(int8_t[])]
         COMMAND_WINDOW_UPDATE(0x09),    // [COMMAND_WINDOW_UPDATE()]
         COMMAND_DEVICE_STATE(0x0B),
-        COMMAND_RX_DIGITAL(0x0E),
-        COMMAND_DEVICE_IDENTITY(0x10);
+        COMMAND_RX_DIGITAL(0x0E);
         private static final RcvCommand[] VALUES = values();
         private final int value;
         RcvCommand(int value) {
@@ -292,7 +290,6 @@ public final class Protocol {
         private final boolean hasHl;
         private final boolean hasPhysPtt;
         private final boolean hasFreeDv2400b;
-        private final boolean hasDeviceIdentity;
         private final boolean hasNvsStatus;
         private final boolean nvsMissing;
         public static Optional<FirmwareVersion> from(final ByteBuffer buffer, int offset, Integer len) {
@@ -311,7 +308,6 @@ public final class Protocol {
                         .hasHl((features & 0x01) != 0)
                         .hasPhysPtt((features & 0x02) != 0)
                         .hasFreeDv2400b((features & 0x08) != 0)
-                        .hasDeviceIdentity((features & FEATURE_HAS_DEVICE_IDENTITY) != 0)
                         .hasNvsStatus((features & FEATURE_HAS_NVS_STATUS) != 0)
                         .nvsMissing((features & FEATURE_NVS_MISSING) != 0)
                         .build();
@@ -322,48 +318,36 @@ public final class Protocol {
     @Data
     @Builder
     public static class Hello {
-        private static final int BYTE_LEN = FirmwareVersion.BYTE_LEN + DeviceState.BYTE_LEN;
+        private static final int FIXED_BYTE_LEN =
+                FirmwareVersion.BYTE_LEN + DeviceState.BYTE_LEN;
         private final FirmwareVersion version;
         private final DeviceState deviceState;
-        public static Optional<Hello> from(final ByteBuffer buffer, int offset, Integer len) {
-            return Optional.ofNullable(buffer)
-                .filter(b -> len != null && len == BYTE_LEN && offset >= 0 && b.limit() >= offset + len)
-                .flatMap(b -> FirmwareVersion.from(b, offset, FirmwareVersion.BYTE_LEN)
-                    .flatMap(version -> DeviceState.from(b, offset + FirmwareVersion.BYTE_LEN, DeviceState.BYTE_LEN)
-                        .map(deviceState -> Hello.builder()
-                            .version(version)
-                            .deviceState(deviceState)
-                            .build())));
-        }
-    }
-
-    @Data
-    @Builder
-    public static class DeviceIdentity {
-        private final long chipId;
         private final String name;
-
-        public static Optional<DeviceIdentity> from(final ByteBuffer buffer, int offset, Integer len) {
+        public static Optional<Hello> from(final ByteBuffer buffer, int offset, Integer len) {
             if (buffer == null || len == null || offset < 0
-                    || len < DEVICE_IDENTITY_HEADER_LEN
-                    || len > DEVICE_IDENTITY_HEADER_LEN + DEVICE_IDENTITY_MAX_NAME_LEN
+                    || len < FIXED_BYTE_LEN + 1
+                    || len > FIXED_BYTE_LEN + 1 + HELLO_MAX_NAME_LEN
                     || buffer.limit() < offset + len) {
                 return Optional.empty();
             }
             ByteBuffer b = littleEndianView(buffer);
-            int nameLen = b.get(offset + 4) & 0xFF;
-            if (nameLen > DEVICE_IDENTITY_MAX_NAME_LEN
-                    || len != DEVICE_IDENTITY_HEADER_LEN + nameLen) {
+            int nameLen = b.get(offset + FIXED_BYTE_LEN) & 0xFF;
+            if (nameLen < 1 || nameLen > HELLO_MAX_NAME_LEN
+                    || len != FIXED_BYTE_LEN + 1 + nameLen) {
                 return Optional.empty();
             }
             byte[] nameBytes = new byte[nameLen];
             for (int i = 0; i < nameLen; i++) {
-                nameBytes[i] = b.get(offset + DEVICE_IDENTITY_HEADER_LEN + i);
+                nameBytes[i] = b.get(offset + FIXED_BYTE_LEN + 1 + i);
             }
-            return Optional.of(DeviceIdentity.builder()
-                    .chipId(b.getInt(offset) & 0xFFFFFFFFL)
-                    .name(new String(nameBytes, StandardCharsets.UTF_8))
-                    .build());
+            return FirmwareVersion.from(b, offset, FirmwareVersion.BYTE_LEN)
+                .flatMap(version -> DeviceState.from(b, offset + FirmwareVersion.BYTE_LEN,
+                        DeviceState.BYTE_LEN)
+                    .map(deviceState -> Hello.builder()
+                        .version(version)
+                        .deviceState(deviceState)
+                        .name(new String(nameBytes, StandardCharsets.UTF_8))
+                        .build()));
         }
     }
 

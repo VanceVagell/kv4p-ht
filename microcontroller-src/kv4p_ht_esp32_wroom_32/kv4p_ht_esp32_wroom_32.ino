@@ -52,11 +52,11 @@ const uint16_t BLE_KISS_WINDOW_SIZE = 4096;
 
 using Kv4pBleKissStream = BluedroidBleKissGattStream<4096, 512, 32>;
 
-char bleKissDeviceName[12] = "kv4p";
+char deviceName[KV4P_DEVICE_NAME_MAX_LEN + 1] = "kv4p";
 
 Kv4pBleKissStream::Config bleKissConfig() {
   Kv4pBleKissStream::Config cfg;
-  cfg.deviceName = bleKissDeviceName;
+  cfg.deviceName = deviceName;
   cfg.preferredMtu = 517;
   cfg.requireNotifySubscription = true;
   cfg.maxNotifyChunksPerLoop = 4;
@@ -199,7 +199,6 @@ uint8_t getFirmwareFeatures() {
     | (hw.features.hasPhysPTT ? FEATURE_HAS_PHY_PTT : 0)
     | FEATURE_HAS_ESP32_AFSK
     | FEATURE_HAS_FREEDV_2400B
-    | FEATURE_HAS_DEVICE_IDENTITY
     | nvsStatusFeatureBits(hwConfigMissingAtBoot);
 }
 
@@ -404,23 +403,21 @@ void setup() {
   Serial.println("Use `logcat` or a kv4p decoder to view readable logs.");
   Serial.println("More info: https://github.com/VanceVagell/kv4p-ht/blob/main/microcontroller-src/kv4p_ht_esp32_wroom_32/readme.md");
   Serial.println("==============================");
-  char bluetoothDeviceName[12];
-  formatBluetoothDeviceName(bluetoothDeviceName, sizeof(bluetoothDeviceName));
-  bluetoothStarted = SerialBT.begin(bluetoothDeviceName);
+  formatDeviceName(deviceName, sizeof(deviceName), hw.rfModuleType);
+  bluetoothStarted = SerialBT.begin(deviceName);
   if (bluetoothStarted) {
     protocolBtSession.stream = &SerialBT;
     protocolBtSession.windowSize = USB_BUFFER_SIZE;
   } else {
     Serial.println("Classic Bluetooth init failed");
   }
-  formatBluetoothDeviceName(bleKissDeviceName, sizeof(bleKissDeviceName));
   protocolBleSession.stream = &bleKissStream;
   protocolBleSession.windowSize = BLE_KISS_WINDOW_SIZE;
   if (!bleKissStream.begin()) {
     Serial.println("BLE KISS init failed");
   } else {
     Serial.print("BLE KISS advertising as ");
-    Serial.println(bleKissDeviceName);
+    Serial.println(deviceName);
   }
   // Configure watch dog timer (WDT), which will reset the system if it gets stuck somehow.
   esp_task_wdt_init(10, true);  // Reboot if locked up for a bit
@@ -450,8 +447,7 @@ void setup() {
   if (radioModuleStatus == RADIO_MODULE_FOUND) {
     reconcileDesiredState(false);
   }
-  sendHello(protocolUsbSession, FIRMWARE_VER, radioModuleStatus, hw.rfModuleType, moduleMinRadioFreq(), moduleMaxRadioFreq(), getFirmwareFeatures(), currentDeviceState(protocolUsbSession.flags));
-  sendDeviceIdentity(*protocolUsbSession.stream, bluetoothDeviceId(), bleKissDeviceName);
+  sendHello(protocolUsbSession, FIRMWARE_VER, radioModuleStatus, hw.rfModuleType, moduleMinRadioFreq(), moduleMaxRadioFreq(), getFirmwareFeatures(), currentDeviceState(protocolUsbSession.flags), deviceName);
   _LOGI("Setup is finished");
 }
 
@@ -721,8 +717,7 @@ void bluetoothLoop() {
     bluetoothProtocolConnected = true;
     protocolBtSession.connected = true;
     bluetoothParser.reset();
-    sendHello(protocolBtSession, FIRMWARE_VER, radioModuleStatus, hw.rfModuleType, moduleMinRadioFreq(), moduleMaxRadioFreq(), getFirmwareFeatures(), currentDeviceState(protocolBtSession.flags));
-    sendDeviceIdentity(*protocolBtSession.stream, bluetoothDeviceId(), bleKissDeviceName);
+    sendHello(protocolBtSession, FIRMWARE_VER, radioModuleStatus, hw.rfModuleType, moduleMinRadioFreq(), moduleMaxRadioFreq(), getFirmwareFeatures(), currentDeviceState(protocolBtSession.flags), deviceName);
   } else if (!connected && bluetoothProtocolConnected) {
     bluetoothProtocolConnected = false;
     protocolBtSession.connected = false;
@@ -745,8 +740,7 @@ void bleKissLoop() {
   bool protocolReady = bleKissStream.canSend();
   if (protocolReady && !bleKissProtocolConnected) {
     bleKissParser.reset();
-    sendHello(protocolBleSession, FIRMWARE_VER, radioModuleStatus, hw.rfModuleType, moduleMinRadioFreq(), moduleMaxRadioFreq(), getFirmwareFeatures(), currentDeviceState(protocolBleSession.flags));
-    sendDeviceIdentity(*protocolBleSession.stream, bluetoothDeviceId(), bleKissDeviceName);
+    sendHello(protocolBleSession, FIRMWARE_VER, radioModuleStatus, hw.rfModuleType, moduleMinRadioFreq(), moduleMaxRadioFreq(), getFirmwareFeatures(), currentDeviceState(protocolBleSession.flags), deviceName);
     bleKissProtocolConnected = true;
     protocolBleSession.connected = true;
     _LOGI("BLE KISS sent HELLO after notify subscription: firmware=%u window=%u", FIRMWARE_VER, BLE_KISS_WINDOW_SIZE);
