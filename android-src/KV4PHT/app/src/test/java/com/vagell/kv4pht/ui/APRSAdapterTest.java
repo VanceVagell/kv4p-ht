@@ -29,13 +29,13 @@ import org.junit.Test;
 
 public class APRSAdapterTest {
     @Test public void mapsEveryReliableDeliveryStateToItsOwnIndicator() {
-        assertStyle(AprsEvent.DELIVERY_PENDING, R.drawable.ic_pending,
+        assertStyle(AprsEvent.DELIVERY_PENDING, R.drawable.ic_sync,
             R.string.aprs_delivery_pending);
         assertStyle(AprsEvent.DELIVERY_DELIVERED, R.drawable.ic_check,
             R.string.aprs_delivery_delivered);
-        assertStyle(AprsEvent.DELIVERY_REJECTED, R.drawable.ic_rejected,
+        assertStyle(AprsEvent.DELIVERY_REJECTED, R.drawable.ic_error,
             R.string.aprs_delivery_rejected);
-        assertStyle(AprsEvent.DELIVERY_FAILED, R.drawable.ic_failed,
+        assertStyle(AprsEvent.DELIVERY_FAILED, R.drawable.ic_error,
             R.string.aprs_delivery_failed);
         assertNull(APRSAdapter.deliveryStatusStyle(AprsEvent.DELIVERY_NONE));
     }

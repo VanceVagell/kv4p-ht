@@ -134,6 +134,32 @@ public class RoomAprsRepositoryTest {
         });
     }
 
+    @Test public void previousSessionPendingMessagesFailInsteadOfResuming() throws Exception {
+        Fixture fixture = new Fixture();
+        fixture.run(() -> {
+            fixture.acceptRf = true;
+            assertTrue(fixture.controller.postMessage("VK3ABC", "hello", 144390000L));
+            AprsEvent pending = fixture.repository.findById(1);
+            assertEquals(AprsEvent.DELIVERY_PENDING, pending.getDeliveryState());
+            assertEquals(1, fixture.rfSubmissions.size());
+
+            // A fresh app session fails leftovers before the controller's first tick loads them.
+            assertEquals(1, fixture.repository.failPendingEventsFromPreviousSession());
+            AprsEvent failed = fixture.repository.findById(1);
+            assertEquals(AprsEvent.DELIVERY_FAILED, failed.getDeliveryState());
+            assertNull(failed.getNextRetryAtMs());
+
+            // A restarted controller starts with no in-memory retry state and must not resend.
+            AprsController restarted = new AprsController(fixture.repository, fixture,
+                Clock.fixed(Instant.ofEpochMilli(1_000_000L), ZoneOffset.UTC));
+            restarted.setCallsign("VK3ME");
+            restarted.setTxDestination("APKVPA");
+            restarted.tick(pending.getNextRetryAtMs());
+            assertEquals(1, fixture.rfSubmissions.size());
+            assertEquals(AprsEvent.DELIVERY_FAILED, fixture.repository.findById(1).getDeliveryState());
+        });
+    }
+
     @Test public void postBroadcastHasNoIdentifierOrRetries() throws Exception {
         Fixture fixture = new Fixture();
         fixture.run(() -> {
@@ -402,6 +428,16 @@ public class RoomAprsRepositoryTest {
                             assertTrue(events.containsKey(updated.id));
                             events.put(updated.id, updated);
                             return null;
+                        case "failPendingEvents":
+                            int failedCount = 0;
+                            for (AprsEventEntity e : events.values()) {
+                                if (e.deliveryState == (int) args[0]) {
+                                    e.deliveryState = (int) args[1];
+                                    e.nextRetryAtMs = null;
+                                    failedCount++;
+                                }
+                            }
+                            return failedCount;
                         case "getById": return events.get((Long) args[0]);
                         case "getPendingReliableEvents":
                             pendingLoads++;

@@ -51,6 +51,11 @@ public interface AprsEventDao {
         + "AND next_retry_at_ms IS NOT NULL")
     List<AprsEventEntity> getPendingReliableEvents(int pendingState);
 
+    /** Fails reliable messages left pending by a previous app session so they never resume. */
+    @Query("UPDATE aprs_events SET delivery_state = :failedState, next_retry_at_ms = NULL "
+        + "WHERE delivery_state = :pendingState")
+    int failPendingEvents(int pendingState, int failedState);
+
     @Query("SELECT * FROM aprs_events WHERE from_callsign = :localCallsign "
         + "AND to_callsign = :remoteCallsign AND message_identifier = :messageIdentifier "
         + "AND delivery_state = :pendingState ORDER BY id DESC LIMIT 1")

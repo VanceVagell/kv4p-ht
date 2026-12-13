@@ -18,6 +18,10 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 package com.vagell.kv4pht.ui;
 
+import android.animation.Keyframe;
+import android.animation.ObjectAnimator;
+import android.animation.PropertyValuesHolder;
+import android.animation.ValueAnimator;
 import android.content.Intent;
 import android.icu.util.LocaleData;
 import android.icu.util.ULocale;
@@ -26,6 +30,7 @@ import android.os.Build;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.animation.AccelerateDecelerateInterpolator;
 import android.widget.ImageView;
 import android.widget.TextView;
 
@@ -56,16 +61,16 @@ public class APRSAdapter extends RecyclerView.Adapter<APRSAdapter.APRSViewHolder
     static DeliveryStatusStyle deliveryStatusStyle(int deliveryState) {
         switch (deliveryState) {
             case AprsEvent.DELIVERY_PENDING:
-                return new DeliveryStatusStyle(R.drawable.ic_pending,
+                return new DeliveryStatusStyle(R.drawable.ic_sync,
                     R.string.aprs_delivery_pending, R.color.primary_deselected);
             case AprsEvent.DELIVERY_DELIVERED:
                 return new DeliveryStatusStyle(R.drawable.ic_check,
                     R.string.aprs_delivery_delivered, R.color.primary);
             case AprsEvent.DELIVERY_REJECTED:
-                return new DeliveryStatusStyle(R.drawable.ic_rejected,
+                return new DeliveryStatusStyle(R.drawable.ic_error,
                     R.string.aprs_delivery_rejected, R.color.accent);
             case AprsEvent.DELIVERY_FAILED:
-                return new DeliveryStatusStyle(R.drawable.ic_failed,
+                return new DeliveryStatusStyle(R.drawable.ic_error,
                     R.string.aprs_delivery_failed, R.color.accent);
             case AprsEvent.DELIVERY_NONE:
             default:
@@ -251,6 +256,11 @@ public class APRSAdapter extends RecyclerView.Adapter<APRSAdapter.APRSViewHolder
     }
 
     static class APRSViewHolder extends RecyclerView.ViewHolder {
+        // One full turn takes most of the cycle, then the icon rests for the remainder so the
+        // pending-message indicator reads as active without being distracting.
+        private static final long SYNC_SPIN_CYCLE_MS = 1500L;
+        private static final float SYNC_SPIN_END_FRACTION = 0.6f;
+
         TextView textViewFromCallsign;
         TextView textViewTimestamp;
         TextView textViewComment;
@@ -271,6 +281,8 @@ public class APRSAdapter extends RecyclerView.Adapter<APRSAdapter.APRSViewHolder
         TextView textViewRelayCallsign;
         TextView textViewRelayViaLabel;
         TextView textViewDigipeated;
+        private ObjectAnimator syncAnimator;
+        private boolean syncAnimationDesired;
 
         public APRSViewHolder(@NonNull View itemView) {
             super(itemView);
@@ -297,6 +309,19 @@ public class APRSAdapter extends RecyclerView.Adapter<APRSAdapter.APRSViewHolder
             textViewRelayCallsign = itemView.findViewById(R.id.relayCallsign);
             textViewRelayViaLabel = itemView.findViewById(R.id.relayViaLabel);
             textViewDigipeated = itemView.findViewById(R.id.digipeatedIndicator);
+
+            // Don't let a detached or recycled row keep an infinite animation running.
+            itemView.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+                @Override
+                public void onViewAttachedToWindow(View v) {
+                    updateSyncAnimation();
+                }
+
+                @Override
+                public void onViewDetachedFromWindow(View v) {
+                    stopSyncAnimation();
+                }
+            });
         }
 
         public void setFromCallsign(String fromCallsign) {
@@ -433,6 +458,7 @@ public class APRSAdapter extends RecyclerView.Adapter<APRSAdapter.APRSViewHolder
             if (deliveryStatusIcon == null) return;
             DeliveryStatusStyle style = deliveryStatusStyle(deliveryState);
             if (style == null) {
+                setSyncAnimationDesired(false);
                 deliveryStatusIcon.setVisibility(View.GONE);
                 deliveryStatusIcon.setContentDescription(null);
                 return;
@@ -443,6 +469,49 @@ public class APRSAdapter extends RecyclerView.Adapter<APRSAdapter.APRSViewHolder
             deliveryStatusIcon.setContentDescription(
                 itemView.getContext().getString(style.description));
             deliveryStatusIcon.setVisibility(View.VISIBLE);
+            // The sync icon means the message is still being retried, so keep it turning.
+            setSyncAnimationDesired(deliveryState == AprsEvent.DELIVERY_PENDING);
+        }
+
+        private void setSyncAnimationDesired(boolean desired) {
+            syncAnimationDesired = desired;
+            updateSyncAnimation();
+        }
+
+        private void updateSyncAnimation() {
+            if (deliveryStatusIcon == null) return;
+            // Check the row rather than the icon: the row's own attach callback runs before its
+            // children are attached, so the icon would still look detached at that moment.
+            boolean shouldSpin = syncAnimationDesired
+                && deliveryStatusIcon.getVisibility() == View.VISIBLE
+                && itemView.isAttachedToWindow()
+                && ValueAnimator.areAnimatorsEnabled();
+            if (!shouldSpin) {
+                stopSyncAnimation();
+                return;
+            }
+            if (syncAnimator == null) {
+                PropertyValuesHolder rotation = PropertyValuesHolder.ofKeyframe(View.ROTATION,
+                    Keyframe.ofFloat(0f, 0f),
+                    Keyframe.ofFloat(SYNC_SPIN_END_FRACTION, 360f),
+                    Keyframe.ofFloat(1f, 360f));
+                syncAnimator = ObjectAnimator.ofPropertyValuesHolder(deliveryStatusIcon, rotation);
+                syncAnimator.setDuration(SYNC_SPIN_CYCLE_MS);
+                syncAnimator.setInterpolator(new AccelerateDecelerateInterpolator());
+                syncAnimator.setRepeatCount(ValueAnimator.INFINITE);
+            }
+            if (!syncAnimator.isStarted()) {
+                syncAnimator.start();
+            }
+        }
+
+        private void stopSyncAnimation() {
+            if (syncAnimator != null) {
+                syncAnimator.cancel();
+            }
+            if (deliveryStatusIcon != null) {
+                deliveryStatusIcon.setRotation(0f);
+            }
         }
 
         public void setObjName(String objName) {

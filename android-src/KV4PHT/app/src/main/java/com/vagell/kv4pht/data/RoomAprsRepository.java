@@ -72,6 +72,15 @@ public final class RoomAprsRepository implements AprsRepository {
         return events;
     }
 
+    /**
+     * Messages still awaiting acknowledgement when the app last stopped cannot be resumed in a
+     * later session, so fail them instead of retransmitting an old message.
+     */
+    public int failPendingEventsFromPreviousSession() {
+        return inTransaction(() -> dao.failPendingEvents(
+            AprsEvent.DELIVERY_PENDING, AprsEvent.DELIVERY_FAILED));
+    }
+
     @Override public long insert(AprsPacket packet) {
         return packetDao.insert(AprsPersistenceMapper.toEntity(packet));
     }

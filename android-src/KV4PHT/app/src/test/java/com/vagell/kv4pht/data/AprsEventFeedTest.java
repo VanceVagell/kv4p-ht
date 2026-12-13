@@ -73,6 +73,7 @@ public class AprsEventFeedTest {
         @Override public void upsertFeedItem(AprsFeedItem item) { feed.put(item.feedKey, item); }
         @Override public List<RoomAprsFeedRow> getFeedSince(long since, int limit) { throw unused(); }
         @Override public List<RoomAprsFeedRow> getMineFeedSince(long since, int type, String call, int limit) { throw unused(); }
+        @Override public int failPendingEvents(int pending, int failed) { throw unused(); }
         @Override public List<AprsEventEntity> getPendingReliableEvents(int pending) { throw unused(); }
         @Override public AprsEventEntity getPendingOutgoingEvent(String local, String remote, String id, int pending) { throw unused(); }
         @Override public AprsEventEntity getById(long id) { throw unused(); }

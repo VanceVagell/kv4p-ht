@@ -309,7 +309,9 @@ public class RadioAudioService extends Service {
     // Main-handler-owned scheduling preserves GPS and alternate-frequency beaconing.
     private final AprsBeaconSchedule aprsBeaconSchedule = new AprsBeaconSchedule(APRS_BEACON_MINS * 60_000L);
     private AprsController aprsController;
+    private RoomAprsRepository aprsRepository;
     private AprsFeedRepository aprsFeedRepository;
+    private boolean previousSessionPendingEventsFailed;
 
     /**
      * Class used for the client Binder. This service always runs in the same process as its clients.
@@ -579,6 +581,12 @@ public class RadioAudioService extends Service {
 
     private void tickAprsController() {
         try {
+            if (!previousSessionPendingEventsFailed) {
+                // A message still awaiting acknowledgement from a previous session must not be
+                // retransmitted after the app restarts. Fail it before the controller can load it.
+                aprsRepository.failPendingEventsFromPreviousSession();
+                previousSessionPendingEventsFailed = true;
+            }
             aprsController.tick(System.currentTimeMillis());
         } catch (RuntimeException e) {
             // Unhandled exceptions cancel future executions of a scheduled periodic task.
@@ -590,8 +598,9 @@ public class RadioAudioService extends Service {
         AppDatabase database = AppDatabase.getInstance(getApplicationContext());
         aprsFeedRepository = new AprsFeedRepository(database.aprsEventDao(), aprsExecutor,
             () -> callsign);
+        aprsRepository = new RoomAprsRepository(database, aprsFeedRepository);
         AprsController controller = new AprsController(
-            new RoomAprsRepository(database, aprsFeedRepository), new ServiceAprsCallbacks());
+            aprsRepository, new ServiceAprsCallbacks());
         controller.setCallsign(callsign);
         controller.setTxDestination(APRS_TOCALL);
         controller.setTxPath(DEFAULT_DIGIPEATERS);
