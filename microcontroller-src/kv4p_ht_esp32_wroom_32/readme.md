@@ -14,9 +14,13 @@ The KV4P-HT protocol defines the communication interface between the microcontro
 * Device names now include the RF band: `kv4p-vhf-XXXXXX` or `kv4p-uhf-XXXXXX`. The same name is used across USB, Bluetooth Classic, and BLE, and Android correlates USB and BLE radios by name.
 * Added NVS status reporting to the HELLO feature byte. `FEATURE_HAS_NVS_STATUS` advertises support and `FEATURE_NVS_MISSING` indicates that the hardware configuration was absent when the firmware booted, even if firmware subsequently saved a fallback configuration. Android uses this to offer a combined NVS + firmware flash.
 * Live voice audio changed from Opus on command `0x07` to 16 kHz 4-bit ADPCM on command `0x0C`.
+* Added Bluetooth Classic and BLE KISS transports. Audio-open, status-report, and squelch-override flags are per-session; radio-control state is shared across transports.
+* `HOST_STATE_ENABLE_STATUS_REPORTS` makes `COMMAND_DEVICE_STATE` reporting opt-in per session, so generic KISS TNC hosts can receive only standard KISS DATA frames.
+* Streamed voice TX requires continuous host audio frames. The firmware releases host-requested PTT after 100 missing ADPCM frame periods (about 1.56 seconds at 249 samples per frame and 16 kHz); this was 50 frame periods in the earlier version.
 * Added FreeDV 2400B digital voice negotiation with `FEATURE_HAS_FREEDV_2400B` and `HOST_STATE_FREEDV_2400B`. When enabled, 7-byte Codec2 1300 frames use `COMMAND_HOST_TX_DIGITAL` and `COMMAND_RX_DIGITAL` (`0x0E`) instead of ADPCM audio.
 * Added standard KISS `TXDELAY`, `PERSIST`, and `SLOTTIME` controls. Firmware performs CSMA/p-persistence channel access and queues up to two outbound AX.25 KISS DATA frames.
 * Added `COMMAND_HOST_TX_AX25` (`0x0F`) for AX.25 transmission with a temporary TX frequency, bandwidth, and CTCSS configuration.
+* Added `HOST_STATE_SQ_OPEN_OVERRIDE` (`1 << 15`) to open receive audio without changing the saved squelch level, and `DEVICE_STATE_PHYS_PTT2_DOWN` (`1 << 14`) to report the second physical button.
 
 ### v2.0.0.0 (FW: 17)
 
@@ -226,7 +230,9 @@ Android sends the full desired-state snapshot whenever one field changes. Firmwa
 
 `HOST_STATE_FREEDV_2400B` is a non-persisted global flag. When it and a session's `HOST_STATE_RX_AUDIO_OPEN` flag are set, firmware sends 7-byte Codec2 frames on `COMMAND_RX_DIGITAL` instead of ADPCM audio. During host-requested PTT, the host must continuously send 7-byte `COMMAND_HOST_TX_DIGITAL` frames. Each frame represents 320 speech samples at 8 kHz and 1,920 modem samples at 48 kHz (40 ms).
 
-Android treats `DeviceState.appliedSequence` as the acknowledgement for the latest desired-state snapshot. If received device state does not match the last sent desired snapshot, Android may retry the exact same `HostDesiredState` with the same `sequence`. Retries are bounded; they are not new logical state changes and must not increment `sequence`.
+Android treats `DeviceState.appliedSequence` as the acknowledgement for the latest desired-state snapshot. If received device state does not match the last sent desired snapshot, Android may retry the exact same `HostDesiredState` with the same `sequence`. Retries are bounded; they are not new logical state changes and must not increment `sequence`. The sequence for shared radio-control state is global across transports; a host should read `appliedSequence` before sending its next update. Session flags are applied for the sending session even when the sequence does not advance.
+
+During host-requested voice TX, firmware expects continuous audio frames and releases PTT if they stop. The watchdog uses 100 ADPCM frame periods (`100 * AUDIO_FRAME_SAMPLES_WIRE / AUDIO_WIRE_SAMPLE_RATE`, about 1.56 seconds in FW 19); digital voice frames also reset it. Synchronous AX.25 transmission does not use this voice-frame watchdog. An independent 200-second runaway-TX limit remains in place.
 
 ### `COMMAND_DEVICE_STATE` Parameters
 
@@ -254,6 +260,7 @@ typedef struct device_state DeviceState;
 #define DEVICE_STATE_PHYS_PTT2_DOWN (1 << 14) // Physical button 2
 #define DEVICE_STATE_TX_ALLOWED     HOST_STATE_TX_ALLOWED
 #define DEVICE_STATE_ENABLE_STATUS_REPORTS HOST_STATE_ENABLE_STATUS_REPORTS
+#define DEVICE_STATE_SQ_OPEN_OVERRIDE HOST_STATE_SQ_OPEN_OVERRIDE
 ```
 
 When `HOST_STATE_ENABLE_STATUS_REPORTS` is set, firmware sends `COMMAND_DEVICE_STATE` from `deviceStateLoop()`. State producers such as desired-state reconciliation, RSSI changes, squelch changes, and physical PTT changes set a dirty flag instead of writing serial frames directly. The next loop pass flushes dirty state, so change reports are effectively immediate but still async and coalesced through one sender. Firmware also sends `COMMAND_DEVICE_STATE` every 500 ms as a heartbeat/state refresh while status reports are enabled. RSSI/S-meter data is reported through `latestRssi`; there is no separate S-meter report command.
