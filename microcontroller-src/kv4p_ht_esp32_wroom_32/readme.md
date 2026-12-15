@@ -8,11 +8,11 @@ The KV4P-HT protocol defines the communication interface between the microcontro
 
 ### v2.1.0.1 (FW: 19)
 
-* Firmware disables BLE KISS advertising and rejects new BLE connections once a USB host starts talking. USB takes precedence over BLE; switching back to BLE requires a power cycle (unplug/replug), consistent with the one-active-radio policy. Developer builds can compile with `-DKV4P_ALLOW_BLE_WITH_USB=1` to keep BLE enabled alongside USB (see `microcontroller-src/README.md`).
+* Firmware disables BLE KISS advertising and rejects new BLE connections once a USB host starts talking. USB takes precedence over BLE; switching back to BLE requires a power cycle (unplug/replug). Developer builds can compile with `-DKV4P_ALLOW_BLE_WITH_USB=1` to keep BLE enabled alongside USB (see `microcontroller-src/README.md`).
 * `COMMAND_HELLO` now includes the device name as a length-prefixed UTF-8 string after the fixed version/status and initial `DeviceState` payload. The name is sent on USB, Bluetooth Classic, and BLE.
 * Removed `COMMAND_DEVICE_IDENTITY` (`0x10`) and `FEATURE_HAS_DEVICE_IDENTITY` (`1 << 4`). Hosts should read the name from `COMMAND_HELLO` instead.
 * Device names now include the RF band: `kv4p-vhf-XXXXXX` or `kv4p-uhf-XXXXXX`. The same name is used across USB, Bluetooth Classic, and BLE, and Android correlates USB and BLE radios by name.
-* Added NVS status reporting to the HELLO feature byte. `FEATURE_HAS_NVS_STATUS` advertises support and `FEATURE_NVS_MISSING` indicates that the hardware configuration was absent when the firmware booted, even if firmware subsequently saved a fallback configuration. Android uses this to offer a combined NVS + firmware flash.
+* Added nonvolatile storage (NVS) status reporting to the HELLO feature byte. `FEATURE_HAS_NVS_STATUS` advertises support and `FEATURE_NVS_MISSING` indicates that the hardware configuration was absent when the firmware booted, even if firmware subsequently saved a fallback configuration. Android uses this to offer a combined NVS + firmware flash.
 * Live voice audio changed from Opus on command `0x07` to 16 kHz 4-bit ADPCM on command `0x0C`.
 * Added Bluetooth Classic and BLE KISS transports. Audio-open, status-report, and squelch-override flags are per-session; radio-control state is shared across transports.
 * `HOST_STATE_ENABLE_STATUS_REPORTS` makes `COMMAND_DEVICE_STATE` reporting opt-in per session, so generic KISS TNC hosts can receive only standard KISS DATA frames.
@@ -105,7 +105,7 @@ TXDELAY and SLOTTIME are one-byte 10 ms values (65 and 10 by default); PERSIST i
 one-byte p-persistence probability value from 0 to 255 (63 by default).
 
 Channel busy is `ourTx || afskDcd || rfCarrierDetected`. `afskDcd` is the qualified AFSK flag
-detector. `rfCarrierDetected` is SoftSQ's raw HF-noise decision, independent of CTCSS and UI
+detector. `rfCarrierDetected` comes from the raw HF-noise decision of software squelch (SoftSQ), independent of CTCSS and UI
 squelch settings.
 
 ## Incoming KV4P Vendor Commands (Android → ESP32)
@@ -188,6 +188,8 @@ The total Hello payload is 44 to 67 bytes: 43 fixed bytes, one name-length byte,
 
 Firmware sends `COMMAND_HELLO` after boot-time radio initialization. The payload starts with the fixed `Version` and `DeviceState` fields shown above, followed by the device name. Android validates the version/status fields, adopts `minRadioFreq`/`maxRadioFreq` as the module's usable RX range, seeds its initial radio-module state from the appended `DeviceState`, and uses the name to label the radio. Android also uses `FEATURE_NVS_MISSING` to prompt for a combined NVS and firmware flash when the radio booted without an explicit hardware configuration.
 
+In `Version` and `DeviceState`, `radioModuleStatus` is `'f'` when the radio module was found or `'x'` when it was not. `rfModuleType` in `Version` is `0` for SA818 VHF or `1` for SA818 UHF.
+
 The device name is the same string on USB, Bluetooth Classic, and BLE, and includes the RF band, for example `kv4p-vhf-A1B2C3` or `kv4p-uhf-A1B2C3`. The suffix is the stable 24-bit chip ID. Android uses the name to correlate a USB connection with a previously paired Bluetooth radio so both transports show the same label. Names are limited to 24 UTF-8 bytes so the full name still fits in a BLE scan response.
 
 ### `COMMAND_HOST_DESIRED_STATE` Parameters
@@ -263,6 +265,8 @@ typedef struct device_state DeviceState;
 #define DEVICE_STATE_SQ_OPEN_OVERRIDE HOST_STATE_SQ_OPEN_OVERRIDE
 ```
 
+In `DeviceState`, `mode` is `0` for TX, `1` for RX, or `2` for stopped. `lastError` is `0` for none, `1` for radio configuration failure, or `2` for filter failure.
+
 When `HOST_STATE_ENABLE_STATUS_REPORTS` is set, firmware sends `COMMAND_DEVICE_STATE` from `deviceStateLoop()`. State producers such as desired-state reconciliation, RSSI changes, squelch changes, and physical PTT changes set a dirty flag instead of writing serial frames directly. The next loop pass flushes dirty state, so change reports are effectively immediate but still async and coalesced through one sender. Firmware also sends `COMMAND_DEVICE_STATE` every 500 ms as a heartbeat/state refresh while status reports are enabled. RSSI/S-meter data is reported through `latestRssi`; there is no separate S-meter report command.
 
 Scanning remains Android-owned because Android owns the memory list, memory groups, skip-during-scan flags, offsets, and UI selection. Firmware reports the current squelch state with `DEVICE_STATE_SQUELCHED`; Android uses that received state to decide when to advance to the next memory.
@@ -327,7 +331,7 @@ Flow control works as follows:
 
 ## Notes
 
-By default, USB host activity disables BLE until the next power cycle. To use USB and BLE at the same time, compile with `-DKV4P_ALLOW_BLE_WITH_USB=1`. This flag does not affect Bluetooth Classic.
+The Android app selects one active USB or BLE radio at a time and prefers USB. Separately, the default firmware disables BLE after receiving a complete USB KISS frame, disconnecting any existing BLE client until the next power cycle. To keep both firmware sessions available concurrently, compile with `-DKV4P_ALLOW_BLE_WITH_USB=1`. This flag does not affect Bluetooth Classic or the Android app's connection policy.
 
 ## Example Packets
 
