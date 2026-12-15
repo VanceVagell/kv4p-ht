@@ -280,17 +280,17 @@ typedef struct window_update WindowUpdate;
 
 ## Flow Control
 
-A window-based flow control mechanism, inspired by HTTP/2, is used to regulate the amount of data sent from Android to the ESP32:
+A window-based flow control mechanism, inspired by HTTP/2, regulates data sent from a host to the ESP32. Each USB, Bluetooth Classic, and BLE session has its own window; there is no shared flow-control credit pool:
 
 1. **Window Size Declaration**:
 
-   * The ESP32 sends a "desired" initial window size in the `COMMAND_HELLO` payload.
-   * This typically matches the size of its internal USB receive buffer.
+   * The ESP32 sends that session's initial window size in its `COMMAND_HELLO` payload.
+   * USB and Bluetooth Classic use the USB buffer size; BLE advertises its own window size.
 
 2. **Window Consumption**:
 
-   * Each incoming command from Android reduces the remaining window size by the size of the entire packet.
-   * All commands, not just `COMMAND_HOST_TX_AUDIO`, are subject to this flow control.
+   * Each outgoing KISS frame consumes credit equal to its full encoded size, including framing and escapes.
+   * This applies to KISS DATA and control frames as well as kv4p vendor commands, not just `COMMAND_HOST_TX_AUDIO`.
 
 3. **Blocking on Exhaustion**:
 
@@ -299,8 +299,8 @@ A window-based flow control mechanism, inspired by HTTP/2, is used to regulate t
 
 4. **Window Replenishment**:
 
-   * Once the ESP32 finishes processing a packet, it sends a `COMMAND_WINDOW_UPDATE` message.
-   * This increases the window size, allowing Android to resume transmission.
+   * Once the ESP32 finishes processing a KISS frame, it sends `COMMAND_WINDOW_UPDATE` on the same session with the encoded frame size.
+   * The host adds that credit to the same session's window, allowing transmission to resume.
 
 5. **Optional Implementation**:
 
@@ -316,7 +316,7 @@ A window-based flow control mechanism, inspired by HTTP/2, is used to regulate t
 * Firmware state producers mark device state dirty; only `deviceStateLoop()` sends `COMMAND_DEVICE_STATE`.
 * Android compares desired and device state. If the device does not acknowledge the latest desired snapshot, Android may resend the same snapshot/sequence a small number of times.
 * KISS DATA frames carry AX.25 packets directly, outside the kv4p vendor command namespace.
-* Android-to-firmware vendor commands are subject to **window-based flow control**.
+* Host-to-firmware KISS frames use the sending session's flow-control window.
 
 ## Byte Order and Bit Significance
 
