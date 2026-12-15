@@ -50,7 +50,7 @@ The KV4P-HT protocol defines the communication interface between the microcontro
 
 ## Packet Structure
 
-USB, Bluetooth Classic, and BLE carry KV4P KISS frames. By default, USB host activity disables BLE until the next power cycle. To use USB and BLE at the same time, compile with `-DKV4P_ALLOW_BLE_WITH_USB=1`. This flag does not affect Bluetooth Classic.
+USB, Bluetooth Classic, and BLE carry KV4P KISS frames.
 
 ### AX.25 KISS DATA Frames
 
@@ -324,6 +324,10 @@ Flow control works as follows:
 
 * All multi-byte fields are encoded in little-endian format.
 * Bitmask values follow LSB-first ordering (bit 0 is the least significant).
+
+## Notes
+
+By default, USB host activity disables BLE until the next power cycle. To use USB and BLE at the same time, compile with `-DKV4P_ALLOW_BLE_WITH_USB=1`. This flag does not affect Bluetooth Classic.
 
 ## Example Packets
 
