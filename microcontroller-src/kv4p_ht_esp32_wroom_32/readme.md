@@ -20,7 +20,7 @@ The KV4P-HT protocol defines the communication interface between the microcontro
 * Added FreeDV 2400B digital voice negotiation with `FEATURE_HAS_FREEDV_2400B` and `HOST_STATE_FREEDV_2400B`. When enabled, 7-byte Codec2 1300 frames use `COMMAND_HOST_TX_DIGITAL` and `COMMAND_RX_DIGITAL` (`0x0E`) instead of ADPCM audio.
 * Added standard KISS `TXDELAY`, `PERSIST`, and `SLOTTIME` controls. Firmware performs CSMA/p-persistence channel access and queues up to two outbound AX.25 KISS DATA frames.
 * Added `COMMAND_HOST_TX_AX25` (`0x0F`) for AX.25 transmission with a temporary TX frequency, bandwidth, and CTCSS configuration.
-* Added `HOST_STATE_SQ_OPEN_OVERRIDE` (`1 << 15`) to open receive audio without changing the saved squelch level, and `DEVICE_STATE_PHYS_PTT2_DOWN` (`1 << 14`) to report the second physical button.
+* Added `HOST_STATE_SQ_OPEN_OVERRIDE` (`1 << 15`) to open receive audio without changing the saved squelch level, and `DEVICE_STATE_PHYS_PTT2_DOWN` (`1 << 14`) to report the second physical button. The first button keeps the existing `DEVICE_STATE_PHYS_PTT_DOWN` (`1 << 8`) name; there is no `DEVICE_STATE_PHYS_PTT1_DOWN` flag.
 
 ### v2.0.0.0 (FW: 17)
 
