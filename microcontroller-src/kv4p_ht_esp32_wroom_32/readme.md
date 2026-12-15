@@ -16,7 +16,7 @@ The KV4P-HT protocol defines the communication interface between the microcontro
 * Live voice audio changed from Opus on command `0x07` to 16 kHz 4-bit ADPCM on command `0x0C`.
 * Added Bluetooth Classic and BLE KISS transports. Audio-open, status-report, and squelch-override flags are per-session; radio-control state is shared across transports.
 * `HOST_STATE_ENABLE_STATUS_REPORTS` makes `COMMAND_DEVICE_STATE` reporting opt-in per session, so generic KISS TNC hosts can receive only standard KISS DATA frames.
-* Streamed voice TX requires continuous host audio frames. The firmware releases host-requested PTT after 100 missing ADPCM frame periods (about 1.56 seconds at 249 samples per frame and 16 kHz); this was 50 frame periods in the earlier version.
+* Streamed voice TX requires continuous host audio frames. The firmware releases host-requested PTT after 100 missing ADPCM frame periods (about 1.56 seconds at 249 samples per frame and 16 kHz).
 * Added FreeDV 2400B digital voice negotiation with `FEATURE_HAS_FREEDV_2400B` and `HOST_STATE_FREEDV_2400B`. When enabled, 7-byte Codec2 1300 frames use `COMMAND_HOST_TX_DIGITAL` and `COMMAND_RX_DIGITAL` (`0x0E`) instead of ADPCM audio.
 * Added standard KISS `TXDELAY`, `PERSIST`, and `SLOTTIME` controls. Firmware performs CSMA/p-persistence channel access and queues up to two outbound AX.25 KISS DATA frames.
 * Added `COMMAND_HOST_TX_AX25` (`0x0F`) for AX.25 transmission with a temporary TX frequency, bandwidth, and CTCSS configuration.
