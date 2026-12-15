@@ -280,7 +280,11 @@ typedef struct window_update WindowUpdate;
 
 ## Flow Control
 
-A window-based flow control mechanism, inspired by HTTP/2, regulates data sent from a host to the ESP32. Each USB, Bluetooth Classic, and BLE session has its own window; there is no shared flow-control credit pool:
+A window-based flow control mechanism, inspired by HTTP/2, regulates data sent from a host to the ESP32. Each USB, Bluetooth Classic, and BLE session has its own window; there is no shared flow-control credit pool.
+
+By default, USB host activity disables BLE until the next power cycle. To use USB and BLE at the same time, compile with `-DKV4P_ALLOW_BLE_WITH_USB=1`. This flag does not affect Bluetooth Classic.
+
+Flow control works as follows:
 
 1. **Window Size Declaration**:
 
