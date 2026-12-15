@@ -50,7 +50,7 @@ The KV4P-HT protocol defines the communication interface between the microcontro
 
 ## Packet Structure
 
-Serial messages use KV4P KISS transport.
+USB, Bluetooth Classic, and BLE carry KV4P KISS frames. By default, USB host activity disables BLE until the next power cycle. To use USB and BLE at the same time, compile with `-DKV4P_ALLOW_BLE_WITH_USB=1`. This flag does not affect Bluetooth Classic.
 
 ### AX.25 KISS DATA Frames
 
@@ -281,8 +281,6 @@ typedef struct window_update WindowUpdate;
 ## Flow Control
 
 A window-based flow control mechanism, inspired by HTTP/2, regulates data sent from a host to the ESP32. Each USB, Bluetooth Classic, and BLE session has its own window; there is no shared flow-control credit pool.
-
-By default, USB host activity disables BLE until the next power cycle. To use USB and BLE at the same time, compile with `-DKV4P_ALLOW_BLE_WITH_USB=1`. This flag does not affect Bluetooth Classic.
 
 Flow control works as follows:
 
