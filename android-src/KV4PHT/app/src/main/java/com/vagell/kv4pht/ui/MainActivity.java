@@ -48,9 +48,12 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.view.inputmethod.InputMethodManager;
+import android.widget.AdapterView;
+import android.widget.ArrayAdapter;
 import android.widget.EditText;
 import android.widget.ImageButton;
 import android.widget.ImageView;
+import android.widget.Spinner;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
@@ -77,10 +80,15 @@ import com.vagell.kv4pht.data.AppSetting;
 import com.vagell.kv4pht.data.PhysicalButtonSetting;
 import com.vagell.kv4pht.data.ChannelMemory;
 import com.vagell.kv4pht.databinding.ActivityMainBinding;
+import com.vagell.kv4pht.firmware.HardwareConfigCatalog;
 import com.vagell.kv4pht.radio.RadioAudioService;
 import com.vagell.kv4pht.radio.RadioModuleController;
 import com.vagell.kv4pht.radio.RadioMode;
+import com.vagell.kv4pht.radio.Protocol;
 
+import org.json.JSONException;
+
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -397,7 +405,7 @@ public class MainActivity extends AppCompatActivity {
 
                 @Override
                 public void incorrectFirmware(int firmwareVer) {
-                    showVersionSnackbar(firmwareVer);
+                    runOnUiThread(() -> showVersionSnackbar(firmwareVer));
                 }
 
                 @Override
@@ -417,12 +425,12 @@ public class MainActivity extends AppCompatActivity {
 
                 @Override
                 public void missingFirmware() {
-                    showVersionSnackbar(-1);
+                    runOnUiThread(() -> showVersionSnackbar(-1));
                 }
 
                 @Override
                 public void nvsConfigMissing() {
-                    showNvsSnackbar();
+                    runOnUiThread(MainActivity.this::showNvsSnackbar);
                 }
 
                 @Override
@@ -1549,15 +1557,20 @@ public class MainActivity extends AppCompatActivity {
     // Kept as an Activity helper so Snackbar presentation remains centralized.
     @SuppressWarnings("java:S3398")
     private void showVersionSnackbar(int firmwareVer) {
+        if (nvsSnackbar != null) {
+            nvsSnackbar.dismiss();
+            nvsSnackbar = null;
+        }
+        if (versionSnackbar != null) {
+            versionSnackbar.dismiss();
+        }
         CharSequence snackbarMsg = getString(firmwareVer == -1
                 ? R.string.no_firmware_installed : R.string.new_firmware_available);
         versionSnackbar = Snackbar.make(this, findViewById(R.id.mainTopLevelLayout), snackbarMsg, BaseTransientBottomBar.LENGTH_INDEFINITE)
                 .setBackgroundTint(Color.rgb(140, 20, 0)).setActionTextColor(Color.WHITE).setTextColor(Color.WHITE)
                 .setAnchorView(findViewById(R.id.bottomNavigationView));
-        if (canFlashFirmware()) {
-            versionSnackbar.setAction(getString(R.string.update_now_action),
-                    view -> startFirmwareActivity());
-        }
+        versionSnackbar.setAction(getString(R.string.update_now_action),
+                view -> startFirmwareActivity());
 
         // Make the text of the snackbar larger.
         TextView snackbarActionTextView = (TextView) versionSnackbar.getView().findViewById(com.google.android.material.R.id.snackbar_action);
@@ -1573,18 +1586,26 @@ public class MainActivity extends AppCompatActivity {
      */
     @SuppressWarnings("java:S3398")
     private void showNvsSnackbar() {
+        if (versionSnackbar != null) {
+            versionSnackbar.dismiss();
+            versionSnackbar = null;
+        }
+        if (usbSnackbar != null) {
+            usbSnackbar.dismiss();
+            usbSnackbar = null;
+        }
         if (nvsSnackbar != null) {
             nvsSnackbar.dismiss();
         }
-        boolean canFlash = canFlashFirmware();
-        CharSequence snackbarMsg = getString(canFlash
+        boolean canWrite = radioAudioService != null && radioAudioService.canWriteNvsConfig();
+        CharSequence snackbarMsg = getString(canWrite
                 ? R.string.nvs_missing_snackbar : R.string.nvs_missing_usb_required);
         nvsSnackbar = Snackbar.make(this, findViewById(R.id.mainTopLevelLayout), snackbarMsg, BaseTransientBottomBar.LENGTH_INDEFINITE)
                 .setBackgroundTint(Color.rgb(140, 20, 0)).setActionTextColor(Color.WHITE).setTextColor(Color.WHITE)
                 .setAnchorView(findViewById(R.id.bottomNavigationView));
-        if (canFlash) {
+        if (canWrite) {
             nvsSnackbar.setAction(getString(R.string.nvs_setup_action),
-                    view -> startFirmwareActivity());
+                    view -> showWriteNvsDialog());
         }
 
         // Make the text of the snackbar larger.
@@ -1775,11 +1796,7 @@ public class MainActivity extends AppCompatActivity {
         if (resultCode != Activity.RESULT_OK) {
             return;
         }
-        boolean nvsFlashed = data != null
-                && data.getBooleanExtra(FirmwareActivity.EXTRA_NVS_FLASHED, false);
-        showSimpleSnackbar(getString(nvsFlashed
-                ? R.string.successfully_updated_firmware_and_nvs
-                : R.string.successfully_updated_firmware));
+        showSimpleSnackbar(getString(R.string.successfully_updated_firmware));
         if (radioAudioService != null) {
             radioAudioService.renegotiateAfterFlashing();
         }
@@ -1827,6 +1844,103 @@ public class MainActivity extends AppCompatActivity {
         Intent intent = new Intent("com.vagell.kv4pht.FIRMWARE_ACTION");
         intent.putExtra(EXTRA_REQUEST_CODE, REQUEST_FIRMWARE);
         startActivityForResult(intent, REQUEST_FIRMWARE);
+    }
+
+    private void showWriteNvsDialog() {
+        if (radioAudioService == null || !radioAudioService.canWriteNvsConfig()) {
+            showSimpleSnackbar(getString(R.string.write_nvs_unavailable));
+            return;
+        }
+        View dialogView = getLayoutInflater().inflate(R.layout.dialog_write_nvs, null);
+        androidx.appcompat.app.AlertDialog dialog = new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.write_nvs_title)
+                .setMessage(R.string.write_nvs_loading)
+                .setView(dialogView)
+                .setPositiveButton(R.string.write_nvs_button, null)
+                .setNegativeButton(R.string.cancel_display, null)
+                .create();
+        dialog.show();
+        dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).setEnabled(false);
+        threadPoolExecutor.execute(() -> {
+            try {
+                HardwareConfigCatalog catalog = HardwareConfigCatalog.load(this);
+                runOnUiThread(() -> {
+                    if (dialog.isShowing() && !isFinishing() && !isDestroyed()) {
+                        populateWriteNvsDialog(dialog, dialogView, catalog);
+                    }
+                });
+            } catch (IOException | JSONException error) {
+                Log.e(LOG_TAG, "Failed to load hardware catalog", error);
+                runOnUiThread(() -> {
+                    if (dialog.isShowing() && !isFinishing() && !isDestroyed()) {
+                        dialogView.findViewById(R.id.writeNvsLoading).setVisibility(GONE);
+                        dialog.setMessage(getString(R.string.write_nvs_failed));
+                    }
+                });
+            }
+        });
+    }
+
+    private void populateWriteNvsDialog(androidx.appcompat.app.AlertDialog dialog, View dialogView,
+                                        HardwareConfigCatalog catalog) {
+        dialogView.findViewById(R.id.writeNvsLoading).setVisibility(GONE);
+        dialogView.findViewById(R.id.writeNvsSelection).setVisibility(VISIBLE);
+        dialog.setMessage(getString(R.string.write_nvs_message));
+        Spinner pcbSpinner = dialogView.findViewById(R.id.writeNvsPcbVersion);
+        Spinner bandSpinner = dialogView.findViewById(R.id.writeNvsBand);
+        List<String> boardLabels = new ArrayList<>();
+        boardLabels.add(getString(R.string.pcb_version_hint));
+        for (HardwareConfigCatalog.Board board : catalog.getBoards()) {
+            boardLabels.add(board.getLabel());
+        }
+        ArrayAdapter<String> pcbAdapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item,
+                boardLabels);
+        pcbAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        pcbSpinner.setAdapter(pcbAdapter);
+        ArrayAdapter<String> bandAdapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item,
+                new String[]{getString(R.string.band_hint), getString(R.string.band_vhf_option),
+                        getString(R.string.band_uhf_option)});
+        bandAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        bandSpinner.setAdapter(bandAdapter);
+
+        dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
+            HardwareConfigCatalog.Board board = catalog.getBoards().get(pcbSpinner.getSelectedItemPosition() - 1);
+            String band = bandSpinner.getSelectedItemPosition() == 1 ? "vhf" : "uhf";
+            writeNvsConfig(board, band);
+            dialog.dismiss();
+        });
+        AdapterView.OnItemSelectedListener listener = new AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE)
+                        .setEnabled(pcbSpinner.getSelectedItemPosition() > 0
+                                && bandSpinner.getSelectedItemPosition() > 0);
+            }
+
+            @Override
+            public void onNothingSelected(AdapterView<?> parent) {
+                dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).setEnabled(false);
+            }
+        };
+        pcbSpinner.setOnItemSelectedListener(listener);
+        bandSpinner.setOnItemSelectedListener(listener);
+    }
+
+    private void writeNvsConfig(HardwareConfigCatalog.Board board, String band) {
+        if (radioAudioService == null || !radioAudioService.canWriteNvsConfig()) {
+            showSimpleSnackbar(getString(R.string.write_nvs_unavailable));
+            return;
+        }
+        try {
+            Protocol.HardwareConfig config = board.toHardwareConfig(band);
+            radioAudioService.setScanning(false);
+            radioAudioService.endPtt();
+            radioAudioService.sendHardwareConfig(config);
+            showSimpleSnackbar(getString(R.string.write_nvs_sent));
+        } catch (JSONException e) {
+            Log.e(LOG_TAG, "Failed to load NVS template", e);
+            showSimpleSnackbar(getString(R.string.write_nvs_failed));
+        }
     }
 
     private void startFindRepeatersActivity() {
@@ -1903,13 +2017,9 @@ public class MainActivity extends AppCompatActivity {
                 if (item.getItemId() == R.id.import_from_repeaterbook) {
                     startFindRepeatersActivity();
                 } else if (item.getItemId() == R.id.flash_firmware) {
-                    boolean nvsRequired = radioAudioService != null
-                            && radioAudioService.shouldFlashNvsConfig();
                     new MaterialAlertDialogBuilder(activity)
                             .setTitle(getString(R.string.flash_firmware_title))
-                            .setMessage(getString(nvsRequired
-                                    ? R.string.flash_firmware_and_nvs_menu_message
-                                    : R.string.flash_firmware_message))
+                            .setMessage(getString(R.string.flash_firmware_message))
                             .setPositiveButton(getString(R.string.flash_firmware_button), (d, i) -> {
                                 startFirmwareActivity();
                             })
@@ -1917,6 +2027,8 @@ public class MainActivity extends AppCompatActivity {
                                 // Do nothing.
                             })
                             .show();
+                } else if (item.getItemId() == R.id.write_nvs) {
+                    showWriteNvsDialog();
                 } else if (item.getItemId() == R.id.settings) {
                     startSettingsActivity();
                 } else if (item.getItemId() == R.id.community_help) {
@@ -1927,9 +2039,13 @@ public class MainActivity extends AppCompatActivity {
                 return true;
         });
 
-        boolean showRadioOptions = radioAudioService != null && radioAudioService.isRadioConnected();
+        boolean canImportRepeaters = radioAudioService != null
+                && radioAudioService.isRadioConnected()
+                && radioAudioService.getRadioType() != RadioAudioService.RadioModuleType.UNKNOWN;
         moreMenu.getMenu().findItem(R.id.flash_firmware).setEnabled(canFlashFirmware());
-        moreMenu.getMenu().findItem(R.id.import_from_repeaterbook).setEnabled(showRadioOptions);
+        moreMenu.getMenu().findItem(R.id.write_nvs).setEnabled(
+                radioAudioService != null && radioAudioService.canWriteNvsConfig());
+        moreMenu.getMenu().findItem(R.id.import_from_repeaterbook).setEnabled(canImportRepeaters);
         String activeRadioLabel = radioAudioService != null
                 ? radioAudioService.getActiveRadioLabel() : null;
         if (activeRadioLabel != null && !activeRadioLabel.isEmpty()) {

@@ -51,82 +51,6 @@
             app:trackColor="@color/primary_deselected"
             app:indicatorColor="@color/accent"/>
 
-        <LinearLayout
-            android:id="@+id/firmwareNvsSetupPanel"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="vertical"
-            android:visibility="gone">
-
-            <TextView
-                android:id="@+id/firmwareNvsSetupDescription"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:paddingTop="24dp"
-                android:fontFamily="@font/jost"
-                android:textColor="@color/primary"
-                android:textSize="20dp"/>
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:paddingTop="24dp"
-                android:fontFamily="@font/jost"
-                android:text="@string/pcb_version_label"
-                android:textColor="@color/primary"
-                android:textSize="18dp"
-                android:labelFor="@id/firmwarePcbVersionDropdown"/>
-
-            <com.google.android.material.textfield.TextInputLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox.ExposedDropdownMenu"
-                app:hintTextColor="@color/primary_deselected"
-                app:boxStrokeColor="@color/primary"
-                android:textColorHint="@color/primary_deselected">
-
-                <AutoCompleteTextView
-                    android:id="@+id/firmwarePcbVersionDropdown"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:hint="@string/pcb_version_hint"
-                    android:inputType="none"
-                    android:textSize="20dp"
-                    android:textColor="@color/primary"/>
-            </com.google.android.material.textfield.TextInputLayout>
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:paddingTop="16dp"
-                android:fontFamily="@font/jost"
-                android:text="@string/band_label"
-                android:textColor="@color/primary"
-                android:textSize="18dp"
-                android:labelFor="@id/firmwareBandDropdown"/>
-
-            <com.google.android.material.textfield.TextInputLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox.ExposedDropdownMenu"
-                app:hintTextColor="@color/primary_deselected"
-                app:boxStrokeColor="@color/primary"
-                android:textColorHint="@color/primary_deselected">
-
-                <AutoCompleteTextView
-                    android:id="@+id/firmwareBandDropdown"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:hint="@string/band_hint"
-                    android:inputType="none"
-                    android:textSize="20dp"
-                    android:textColor="@color/primary"/>
-            </com.google.android.material.textfield.TextInputLayout>
-
-        </LinearLayout>
-
         <TextView
             android:id="@+id/firmwareInstructionText1"
             android:layout_width="match_parent"
@@ -179,20 +103,6 @@
                 android:enabled="true"
                 android:onClick="firmwareCancelButtonClicked" />
 
-            <Button
-                android:id="@+id/firmwareFlashButton"
-                android:layout_width="wrap_content"
-                android:layout_height="56dp"
-                android:layout_weight="0"
-                android:layout_marginStart="8dp"
-                android:enabled="false"
-                android:text="@string/flash_firmware_and_nvs_button"
-                android:textSize="20dp"
-                android:textFontWeight="500"
-                android:textColor="@color/black"
-                android:textAllCaps="false"
-                android:visibility="gone"
-                android:onClick="firmwareFlashButtonClicked" />
         </LinearLayout>
     </LinearLayout>
 </ScrollView>

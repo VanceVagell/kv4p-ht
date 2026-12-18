@@ -94,15 +94,18 @@ bool ax25OverrideChannelPrepared = false;
 uint32_t ax25OverrideChannelReadyAt = 0;
 
 float moduleMinRadioFreq() {
-  return hw.rfModuleType == RF_SA818_UHF ? 400.0f : 134.0f;
+  return hw.rfModuleType == RF_SA818_UHF ? 400.0f :
+    hw.rfModuleType == RF_SA818_VHF ? 134.0f : 0.0f;
 }
 
 float moduleMaxRadioFreq() {
-  return hw.rfModuleType == RF_SA818_UHF ? 480.0f : 174.0f;
+  return hw.rfModuleType == RF_SA818_UHF ? 480.0f :
+    hw.rfModuleType == RF_SA818_VHF ? 174.0f : 0.0f;
 }
 
 float moduleDefaultRadioFreq() {
-  return hw.rfModuleType == RF_SA818_UHF ? 435.0f : 144.0f;
+  return hw.rfModuleType == RF_SA818_UHF ? 435.0f :
+    hw.rfModuleType == RF_SA818_VHF ? 144.0f : 0.0f;
 }
 
 float clampModuleRadioFreq(float freq) {
@@ -199,6 +202,7 @@ uint8_t getFirmwareFeatures() {
     | (hw.features.hasPhysPTT ? FEATURE_HAS_PHY_PTT : 0)
     | FEATURE_HAS_ESP32_AFSK
     | FEATURE_HAS_FREEDV_2400B
+    | FEATURE_HOST_HW_CONFIG
     | nvsStatusFeatureBits(hwConfigMissingAtBoot);
 }
 
@@ -390,7 +394,9 @@ void setMode(Mode newMode) {
 
 void setup() {
   boardSetup();
-  loadPersistedRadioState();
+  if (!hwConfigMissingAtBoot) {
+    loadPersistedRadioState();
+  }
   // Communication with Android via USB cable
   Serial.setRxBufferSize(USB_BUFFER_SIZE);
   Serial.setTxBufferSize(USB_BUFFER_SIZE);
@@ -422,6 +428,13 @@ void setup() {
   // Configure watch dog timer (WDT), which will reset the system if it gets stuck somehow.
   esp_task_wdt_init(10, true);  // Reboot if locked up for a bit
   esp_task_wdt_add(NULL);       // Add the current task to WDT watch
+  if (hwConfigMissingAtBoot) {
+    missingNvsLedSetup();
+    radioModuleStatus = RADIO_MODULE_UNKNOWN;
+    sendHello(protocolUsbSession, FIRMWARE_VER, radioModuleStatus, hw.rfModuleType, 0.0f, 0.0f,
+              getFirmwareFeatures(), currentDeviceState(protocolUsbSession.flags), deviceName);
+    return;
+  }
   buttonsSetup();
   // Set up radio module defaults
   pinMode(hw.pins.pinPd, OUTPUT);
@@ -476,6 +489,18 @@ void initRadio(bool isHigh) {
 }
 
 void handleCommands(ProtocolSession &session, RcvCommand command, uint8_t *params, size_t param_len) {
+  if (command == COMMAND_HOST_HW_CONFIG) {
+    if (param_len != sizeof(HardwareConfigPayload)) return;
+    HardwareConfigPayload config;
+    memcpy(&config, params, sizeof(config));
+    if (mode == MODE_TX || !validHardwareConfig(config)) return;
+    if (!saveHardwareConfig(config)) return;
+    ESP.restart();
+    return;
+  }
+  if (hwConfigMissingAtBoot) {
+    return;
+  }
   switch (command) {
     case COMMAND_HOST_TX_AUDIO:
       if (mode == MODE_TX && !freeDv2400bEnabled()) {
@@ -771,6 +796,16 @@ void squelchLoop() {
 }
 
 void loop() {
+  if (hwConfigMissingAtBoot) {
+    protocolLoop();
+    usbHostLoop();
+    bluetoothLoop();
+    bleKissLoop();
+    missingNvsLedLoop();
+    esp_task_wdt_reset();
+    delay(1);
+    return;
+  }
   squelchLoop();
   debugLoop();
   ledLoop();

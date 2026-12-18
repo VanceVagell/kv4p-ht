@@ -19,119 +19,110 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 #include <Arduino.h>
 #include <Preferences.h>
+#include <cmath>
 #include "globals.h"
 #include "debug.h"
 
-// Legacy Hardware version detection
-#define HW_VER_PIN_0  39  // 0xF0
-#define HW_VER_PIN_1  36  // 0x0F
-
-//  Hardware Version Summary (Legacy):
-//  +-------------+------------+-----------------+-------------------------------------------------------------------+
-//  | Version     | Squelch Pin| ADC Attenuation | Notes                                                             |
-//  +-------------+------------+-----------------+-------------------------------------------------------------------+
-//  | HW_VER_V1   | GPIO32     | 12dB            | Original version, full feature set                                |
-//  | HW_VER_V2_0C| GPIO4      | 0dB             | Switched to GPIO4 for squelch and lower ADC input range (0–1.1V). |
-//  | HW_VER_V2_0D| GPIO4      | 12dB            | Same squelch pin as V2.0C; ADC range restored to normal (~3.3V).  |
-//  +-------------+------------+-----------------+-------------------------------------------------------------------+
-#define HW_VER_V1     (0x00)
-#define HW_VER_V2_0C  (0xFF)
-#define HW_VER_V2_0D  (0xF0)
-#define STRINGIFY(x) #x
-#define TOSTRING(x) STRINGIFY(x)
-
-typedef uint8_t hw_ver_t;  // This allows us to do a lot more in the future if we want.
-
 Preferences prefs;
 
-// Captured before boardSetup() may auto-create a fallback config. This tells the
-// host whether this boot started without an explicitly provisioned NVS config.
+// An unprovisioned board starts only its host transports.
 bool hwConfigMissingAtBoot = false;
 
 bool isHardwareConfigExists() {
   prefs.begin("hwconfig", true); // read-only
-  bool exists = prefs.isKey("HWCONFIG");
+  bool exists = prefs.isKey("HWCONFIG")
+    && prefs.isKey("PIN_RF_RXD") && prefs.isKey("PIN_RF_TXD")
+    && prefs.isKey("PIN_AUDIO_OUT") && prefs.isKey("PIN_AUDIO_IN")
+    && prefs.isKey("PIN_PTT") && prefs.isKey("PIN_PD")
+    && prefs.isKey("PIN_SQ") && prefs.isKey("PIN_PHYS_PTT1")
+    && prefs.isKey("PIN_PHYS_PTT2") && prefs.isKey("PIN_PIXELS")
+    && prefs.isKey("PIN_LED") && prefs.isKey("PIN_HL")
+    && prefs.isKey("ADC_ATTEN") && prefs.isKey("ADC_BIAS")
+    && prefs.isKey("STOPPED_COLOR")
+    && prefs.isKey("RF_MODULE_TYPE");
   prefs.end();
   return exists;
 } 
 
 void loadHardwareConfig() {
   prefs.begin("hwconfig", true); // read-only
-  hw.pins.pinRfModuleRxd   = prefs.getChar("PIN_RF_RXD",   DEFAULT_PIN_RF_RXD);
-  hw.pins.pinRfModuleTxd   = prefs.getChar("PIN_RF_TXD",   DEFAULT_PIN_RF_TXD);
-  hw.pins.pinAudioOut      = prefs.getChar("PIN_AUDIO_OUT",DEFAULT_PIN_AUDIO_OUT);
-  hw.pins.pinAudioIn           = prefs.getChar("PIN_AUDIO_IN", DEFAULT_PIN_AUDIO_IN);
-  hw.pins.pinPtt           = prefs.getChar("PIN_PTT",      DEFAULT_PIN_PTT);
-  hw.pins.pinPd            = prefs.getChar("PIN_PD",       DEFAULT_PIN_PD);
-  hw.pins.pinSq            = prefs.getChar("PIN_SQ",       DEFAULT_PIN_SQ);
-  hw.pins.pinPttPhys1      = prefs.getChar("PIN_PHYS_PTT1",DEFAULT_PIN_PHYS_PTT1);
-  hw.pins.pinPttPhys2      = prefs.getChar("PIN_PHYS_PTT2",DEFAULT_PIN_PHYS_PTT2);
-  hw.pins.pinPixels        = prefs.getChar("PIN_PIXELS",   DEFAULT_PIN_PIXELS);
-  hw.pins.pinLed           = prefs.getChar("PIN_LED",      DEFAULT_PIN_LED);
-  hw.pins.pinHl            = prefs.getChar("PIN_HL",       DEFAULT_PIN_HL);
-  hw.adcAttenuation        = (adc_atten_t) prefs.getChar("ADC_ATTEN",DEFAULT_ADC_ATTENUATION);
-  hw.adcBias               = prefs.getString("ADC_BIAS", TOSTRING(DEFAULT_ADC_BIAS_VOLTAGE)).toFloat();
+  hw.pins.pinRfModuleRxd   = prefs.getChar("PIN_RF_RXD", -1);
+  hw.pins.pinRfModuleTxd   = prefs.getChar("PIN_RF_TXD", -1);
+  hw.pins.pinAudioOut      = prefs.getChar("PIN_AUDIO_OUT", -1);
+  hw.pins.pinAudioIn       = prefs.getChar("PIN_AUDIO_IN", -1);
+  hw.pins.pinPtt           = prefs.getChar("PIN_PTT", -1);
+  hw.pins.pinPd            = prefs.getChar("PIN_PD", -1);
+  hw.pins.pinSq            = prefs.getChar("PIN_SQ", -1);
+  hw.pins.pinPttPhys1      = prefs.getChar("PIN_PHYS_PTT1", -1);
+  hw.pins.pinPttPhys2      = prefs.getChar("PIN_PHYS_PTT2", -1);
+  hw.pins.pinPixels        = prefs.getChar("PIN_PIXELS", -1);
+  hw.pins.pinLed           = prefs.getChar("PIN_LED", -1);
+  hw.pins.pinHl            = prefs.getChar("PIN_HL", -1);
+  hw.adcAttenuation        = (adc_atten_t) prefs.getChar("ADC_ATTEN", -1);
+  hw.adcBias               = prefs.getString("ADC_BIAS", "").toFloat();
   prefs.getBytes("STOPPED_COLOR", &hw.stoppedColor, sizeof(RGBColor));
-  hw.volume                = prefs.getUChar("VOLUME",       DEFAULT_VOLUME);
-  hw.rfModuleType          = (RfModuleType) prefs.getUChar("RF_MODULE_TYPE", DEFAULT_RF_MODULE_TYPE);
+  // Production v1.x NVS images predate the VOLUME key.
+  hw.volume                = prefs.getUChar("VOLUME", 8);
+  hw.rfModuleType          = (RfModuleType) prefs.getUChar("RF_MODULE_TYPE", RF_MODULE_UNKNOWN);
   prefs.end();
 }
 
-void saveHardwareConfig() {
-  prefs.begin("hwconfig", false); // read-write mode
-  prefs.putBool("HWCONFIG",        true);
-  prefs.putChar("PIN_RF_RXD",      hw.pins.pinRfModuleRxd);
-  prefs.putChar("PIN_RF_TXD",      hw.pins.pinRfModuleTxd);
-  prefs.putChar("PIN_AUDIO_OUT",   hw.pins.pinAudioOut);
-  prefs.putChar("PIN_AUDIO_IN",    hw.pins.pinAudioIn);
-  prefs.putChar("PIN_PTT",         hw.pins.pinPtt);
-  prefs.putChar("PIN_PD",          hw.pins.pinPd);
-  prefs.putChar("PIN_SQ",          hw.pins.pinSq);
-  prefs.putChar("PIN_PHYS_PTT1",   hw.pins.pinPttPhys1);
-  prefs.putChar("PIN_PHYS_PTT2",   hw.pins.pinPttPhys2);
-  prefs.putChar("PIN_PIXELS",      hw.pins.pinPixels);
-  prefs.putChar("PIN_LED",         hw.pins.pinLed);
-  prefs.putChar("PIN_HL",          hw.pins.pinHl);
-  prefs.putChar("ADC_ATTEN",       hw.adcAttenuation);
-  prefs.putString("ADC_BIAS",String(hw.adcBias, 6));
-  prefs.putBytes("STOPPED_COLOR",  &hw.stoppedColor, sizeof(RGBColor));
-  prefs.putUChar("VOLUME",         hw.volume);
-  prefs.putUChar("RF_MODULE_TYPE", hw.rfModuleType);
-  prefs.end();
+bool validHardwareConfigPin(int8_t pin, bool output, bool optional = false) {
+  if (optional && pin == -1) return true;
+  return pin >= 0 && pin <= 39 && (pin < 6 || pin > 11)
+    && (!output || pin <= 33);
 }
 
-hw_ver_t getHardwareVersion() {
-  pinMode(HW_VER_PIN_0, INPUT);
-  pinMode(HW_VER_PIN_1, INPUT);
-  hw_ver_t ver = 0x00;
-  ver |= (digitalRead(HW_VER_PIN_0) == HIGH ? 0x0F : 0x00);
-  ver |= (digitalRead(HW_VER_PIN_1) == HIGH ? 0xF0 : 0x00);
-  return ver;
+bool validHardwareConfig(const HardwareConfigPayload &config) {
+  const PinConfig &pins = config.pins;
+  return validHardwareConfigPin(pins.pinRfModuleRxd, false)
+    && validHardwareConfigPin(pins.pinRfModuleTxd, true)
+    && pins.pinAudioOut == 25 && pins.pinAudioIn == 34
+    && validHardwareConfigPin(pins.pinPtt, true)
+    && validHardwareConfigPin(pins.pinPd, true)
+    && validHardwareConfigPin(pins.pinSq, false)
+    && validHardwareConfigPin(pins.pinPttPhys1, false, true)
+    && validHardwareConfigPin(pins.pinPttPhys2, false, true)
+    && validHardwareConfigPin(pins.pinPixels, true)
+    && validHardwareConfigPin(pins.pinLed, true)
+    && validHardwareConfigPin(pins.pinHl, true, true)
+    && std::isfinite(config.adcBias) && config.adcBias >= 0.0f && config.adcBias <= 3.3f
+    && config.adcAttenuation <= 3
+    && config.volume >= 1 && config.volume <= 8
+    && (config.rfModuleType == RF_SA818_VHF || config.rfModuleType == RF_SA818_UHF);
+}
+
+bool saveHardwareConfig(const HardwareConfigPayload &config) {
+  if (!prefs.begin("hwconfig", false)) return false;
+  bool saved = prefs.clear();
+  saved &= prefs.putChar("PIN_RF_RXD", config.pins.pinRfModuleRxd) == 1;
+  saved &= prefs.putChar("PIN_RF_TXD", config.pins.pinRfModuleTxd) == 1;
+  saved &= prefs.putChar("PIN_AUDIO_OUT", config.pins.pinAudioOut) == 1;
+  saved &= prefs.putChar("PIN_AUDIO_IN", config.pins.pinAudioIn) == 1;
+  saved &= prefs.putChar("PIN_PTT", config.pins.pinPtt) == 1;
+  saved &= prefs.putChar("PIN_PD", config.pins.pinPd) == 1;
+  saved &= prefs.putChar("PIN_SQ", config.pins.pinSq) == 1;
+  saved &= prefs.putChar("PIN_PHYS_PTT1", config.pins.pinPttPhys1) == 1;
+  saved &= prefs.putChar("PIN_PHYS_PTT2", config.pins.pinPttPhys2) == 1;
+  saved &= prefs.putChar("PIN_PIXELS", config.pins.pinPixels) == 1;
+  saved &= prefs.putChar("PIN_LED", config.pins.pinLed) == 1;
+  saved &= prefs.putChar("PIN_HL", config.pins.pinHl) == 1;
+  saved &= prefs.putChar("ADC_ATTEN", config.adcAttenuation) == 1;
+  saved &= prefs.putString("ADC_BIAS", String(config.adcBias, 6)) > 0;
+  saved &= prefs.putBytes("STOPPED_COLOR", &config.stoppedColor, sizeof(RGBColor)) == sizeof(RGBColor);
+  saved &= prefs.putUChar("VOLUME", config.volume) == 1;
+  saved &= prefs.putUChar("RF_MODULE_TYPE", config.rfModuleType) == 1;
+  if (saved) saved = prefs.putBool("HWCONFIG", true) == 1;
+  prefs.end();
+  return saved;
 }
 
 void inline boardSetup() {
   hwConfigMissingAtBoot = !isHardwareConfigExists();
-  if (!hwConfigMissingAtBoot) {
-    loadHardwareConfig();
-  } else {
-    // Fallback to legacy detection
-    switch (getHardwareVersion()) {
-      case HW_VER_V2_0C:
-        hw.stoppedColor = {32, 0, 0};
-        hw.pins.pinSq = 4;
-        hw.adcAttenuation = ADC_ATTEN_DB_0;
-        hw.volume = 6;
-        hw.pins.pinHl = 23;
-        saveHardwareConfig();
-        break;
-      case HW_VER_V2_0D:
-        hw.stoppedColor = {0, 0, 32};
-        hw.pins.pinSq = 4;
-        hw.pins.pinHl = 23;
-        saveHardwareConfig();
-        break;
-    }
+  if (hwConfigMissingAtBoot) {
+    return;
   }
+  loadHardwareConfig();
   // Set up the hardware features
   hw.features.hasHL = (hw.pins.pinHl != -1);
   hw.features.hasPhysPTT = (hw.pins.pinPttPhys1 != -1 || hw.pins.pinPttPhys2 != -1);

@@ -43,6 +43,31 @@ import java.util.concurrent.TimeUnit;
 public class ProtocolKissTest {
 
     @Test
+    public void hardwareConfigUsesPackedVendorPayload() {
+        Protocol.HardwareConfig config = Protocol.HardwareConfig.builder()
+                .pinSq((byte) 32).pinRfModuleRxd((byte) 16).pinRfModuleTxd((byte) 17)
+                .pinAudioOut((byte) 25).pinAudioIn((byte) 34)
+                .pinPtt((byte) 18).pinPd((byte) 19)
+                .pinPttPhys1((byte) 5).pinPttPhys2((byte) 33)
+                .pinLed((byte) 2).pinPixels((byte) 13).pinHl((byte) -1)
+                .adcBias(1.75f).adcAttenuation((byte) 3).volume((byte) 8)
+                .stoppedColor(Protocol.RGBColor.builder()
+                        .red((byte) 0).green((byte) 32).blue((byte) 0).build())
+                .rfModuleType((byte) 0).build();
+        byte[] expectedPayload = new byte[]{
+                32, 16, 17, 25, 34, 18, 19, 5, 33, 2, 13, -1,
+                0, 0, (byte) 0xE0, 0x3F, 3, 8, 0, 32, 0, 0};
+        assertArrayEquals(expectedPayload, config.toBytes());
+
+        List<byte[]> frames = new ArrayList<>();
+        new Protocol.Sender(frames::add, false).sendHardwareConfig(config);
+        assertEquals(1, frames.size());
+        assertArrayEquals(buildKissFrame(Protocol.KISS_CMD_SETHARDWARE,
+                buildKv4pVendorPayload(Protocol.SndCommand.COMMAND_HOST_HW_CONFIG.getValue(), expectedPayload)),
+                frames.get(0));
+    }
+
+    @Test
     public void stalledFlowControlDoesNotBlockPttOrDeviceStateIndefinitely() throws Exception {
         List<byte[]> frames = new ArrayList<>();
         Protocol.Sender sender = new Protocol.Sender(frames::add, true);
@@ -495,7 +520,7 @@ public class ProtocolKissTest {
         versionPayload.put((byte) 1);
         versionPayload.putFloat(400.0f);
         versionPayload.putFloat(480.0f);
-        versionPayload.put((byte) 0x6B);
+        versionPayload.put((byte) 0x7B);
 
         java.util.Optional<Protocol.FirmwareVersion> parsed = Protocol.FirmwareVersion.from(versionPayload, 0, versionPayload.array().length);
 
@@ -508,8 +533,26 @@ public class ProtocolKissTest {
         assertTrue(parsed.get().isHasHl());
         assertTrue(parsed.get().isHasPhysPtt());
         assertTrue(parsed.get().isHasFreeDv2400b());
+        assertTrue(parsed.get().isHasHostHwConfig());
         assertTrue(parsed.get().isHasNvsStatus());
         assertTrue(parsed.get().isNvsMissing());
+    }
+
+    @Test
+    public void firmwareVersionParsesUnconfiguredRadio() {
+        ByteBuffer payload = ByteBuffer.allocate(17).order(ByteOrder.LITTLE_ENDIAN);
+        payload.putShort((short) 19);
+        payload.put((byte) 'u');
+        payload.putInt(2048);
+        payload.put((byte) 0xFF);
+        payload.putFloat(0.0f);
+        payload.putFloat(0.0f);
+        payload.put((byte) (Protocol.FEATURE_HAS_NVS_STATUS | Protocol.FEATURE_NVS_MISSING));
+
+        Protocol.FirmwareVersion version = Protocol.FirmwareVersion.from(payload, 0, payload.capacity()).get();
+        assertEquals(Protocol.RadioStatus.RADIO_STATUS_UNKNOWN, version.getRadioModuleStatus());
+        assertEquals(Protocol.RfModuleType.RF_MODULE_UNKNOWN, version.getModuleType());
+        assertTrue(version.isNvsMissing());
     }
 
     @Test

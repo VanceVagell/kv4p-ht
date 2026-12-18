@@ -26,12 +26,16 @@ import static org.junit.Assert.assertTrue;
 import android.Manifest;
 import android.content.Intent;
 import android.net.Uri;
+import android.view.View;
+import android.widget.Spinner;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.view.menu.MenuBuilder;
 import androidx.recyclerview.widget.RecyclerView;
 import com.google.android.material.snackbar.Snackbar;
 import com.vagell.kv4pht.R;
+import com.vagell.kv4pht.firmware.HardwareConfigCatalog;
 import com.vagell.kv4pht.radio.RadioAudioService;
+import com.vagell.kv4pht.radio.Protocol;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.HashSet;
@@ -97,6 +101,66 @@ public class MainActivityTest {
             groupIds.add(menu.getItem(i).getGroupId());
         }
         assertEquals(3, groupIds.size());
+    }
+
+    @Test public void writeNvsDialogRequiresSelectionsAndSendsTheSelectedTemplate() throws Exception {
+        MainActivity activity = Robolectric.buildActivity(MainActivity.class).get();
+        activity.setContentView(R.layout.activity_main);
+        final Protocol.HardwareConfig[] sent = new Protocol.HardwareConfig[1];
+        Field serviceField = MainActivity.class.getDeclaredField("radioAudioService");
+        serviceField.setAccessible(true);
+        serviceField.set(activity, new RadioAudioService() {
+            @Override public boolean canWriteNvsConfig() { return true; }
+            @Override public void setScanning(boolean scanning) { }
+            @Override public void endPtt() { }
+            @Override public void sendHardwareConfig(Protocol.HardwareConfig config) { sent[0] = config; }
+        });
+
+        View dialogView = activity.getLayoutInflater().inflate(R.layout.dialog_write_nvs, null);
+        AlertDialog dialog = new AlertDialog.Builder(activity)
+                .setView(dialogView)
+                .setPositiveButton(R.string.write_nvs_button, null)
+                .create();
+        dialog.show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
+        Method populate = MainActivity.class.getDeclaredMethod("populateWriteNvsDialog",
+                AlertDialog.class, View.class, HardwareConfigCatalog.class);
+        populate.setAccessible(true);
+        populate.invoke(activity, dialog, dialogView, HardwareConfigCatalog.loadBundled(activity));
+        ShadowLooper.idleMainLooper();
+        assertEquals(View.GONE, dialogView.findViewById(R.id.writeNvsLoading).getVisibility());
+        assertEquals(View.VISIBLE, dialogView.findViewById(R.id.writeNvsSelection).getVisibility());
+        assertFalse(dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled());
+
+        Spinner pcb = dialog.findViewById(R.id.writeNvsPcbVersion);
+        Spinner band = dialog.findViewById(R.id.writeNvsBand);
+        pcb.setSelection(2);
+        band.setSelection(2);
+        ShadowLooper.idleMainLooper();
+        assertTrue(dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled());
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+        ShadowLooper.idleMainLooper();
+        assertNotNull(sent[0]);
+        assertEquals(4, sent[0].getPinSq());
+        assertEquals(6, sent[0].getVolume());
+        assertEquals(1, sent[0].getRfModuleType());
+    }
+
+    @Test public void firmwareVersionSnackbarsOfferTheFlasher() throws Exception {
+        MainActivity activity = Robolectric.buildActivity(MainActivity.class).get();
+        activity.setContentView(R.layout.activity_main);
+        Method show = MainActivity.class.getDeclaredMethod("showVersionSnackbar", int.class);
+        show.setAccessible(true);
+        Field field = MainActivity.class.getDeclaredField("versionSnackbar");
+        field.setAccessible(true);
+
+        for (int version : new int[]{-1, 18}) {
+            show.invoke(activity, version);
+            Snackbar snackbar = (Snackbar) field.get(activity);
+            android.widget.TextView action = snackbar.getView().findViewById(
+                    com.google.android.material.R.id.snackbar_action);
+            assertEquals(activity.getString(R.string.update_now_action), action.getText().toString());
+        }
     }
 
     @Test public void communityHelpDialogOpensDiscordInvite() throws Exception {

@@ -12,7 +12,7 @@ The KV4P-HT protocol defines the communication interface between the microcontro
 * `COMMAND_HELLO` now includes the device name as a length-prefixed UTF-8 string after the fixed version/status and initial `DeviceState` payload. The name is sent on USB, Bluetooth Classic, and BLE.
 * Removed `COMMAND_DEVICE_IDENTITY` (`0x10`) and `FEATURE_HAS_DEVICE_IDENTITY` (`1 << 4`). Hosts should read the name from `COMMAND_HELLO` instead.
 * Device names now include the RF band: `kv4p-vhf-XXXXXX` or `kv4p-uhf-XXXXXX`. The same name is used across USB, Bluetooth Classic, and BLE, and Android correlates USB and BLE radios by name.
-* Added NVS status reporting to the HELLO feature byte. `FEATURE_HAS_NVS_STATUS` advertises support and `FEATURE_NVS_MISSING` indicates that the hardware configuration was absent when the firmware booted, even if firmware subsequently saved a fallback configuration. Android uses this to offer a combined NVS + firmware flash.
+* Added NVS status reporting to the HELLO feature byte. `FEATURE_HAS_NVS_STATUS` advertises support and `FEATURE_NVS_MISSING` indicates that the hardware configuration was absent when the firmware booted. An unprovisioned board starts host transports without initializing radio hardware, blinking the stock LED and the NeoPixel in red at 500 ms intervals. Android offers a separate Write NVS action.
 * Live voice audio changed from Opus on command `0x07` to 16 kHz 4-bit ADPCM on command `0x0C`.
 * Added FreeDV 2400B digital voice negotiation with `FEATURE_HAS_FREEDV_2400B` and `HOST_STATE_FREEDV_2400B`. When enabled, 7-byte Codec2 1300 frames use `COMMAND_HOST_TX_DIGITAL` and `COMMAND_RX_DIGITAL` (`0x0E`) instead of ADPCM audio.
 * Added standard KISS `TXDELAY`, `PERSIST`, and `SLOTTIME` controls. Firmware performs CSMA/p-persistence channel access and queues up to two outbound AX.25 KISS DATA frames.
@@ -182,9 +182,9 @@ typedef struct hello Hello;
 
 The total Hello payload is 44 to 67 bytes: 43 fixed bytes, one name-length byte, and 1 to 24 name bytes.
 
-Firmware sends `COMMAND_HELLO` after boot-time radio initialization. The payload starts with the fixed `Version` and `DeviceState` fields shown above, followed by the device name. Android validates the version/status fields, adopts `minRadioFreq`/`maxRadioFreq` as the module's usable RX range, seeds its initial radio-module state from the appended `DeviceState`, and uses the name to label the radio. Android also uses `FEATURE_NVS_MISSING` to prompt for a combined NVS and firmware flash when the radio booted without an explicit hardware configuration.
+Firmware sends `COMMAND_HELLO` after boot-time radio initialization, or immediately after host transport setup when hardware configuration is missing. The payload starts with the fixed `Version` and `DeviceState` fields shown above, followed by the device name. An unconfigured board reports radio status `u`, RF module type `0xFF`, and zero frequency limits. Android keeps its transport available for provisioning without starting radio audio. For configured boards, Android validates the version/status fields, adopts `minRadioFreq`/`maxRadioFreq` as the module's usable RX range, seeds its initial radio-module state from the appended `DeviceState`, and uses the name to label the radio. Android uses `FEATURE_NVS_MISSING` to prompt for Write NVS when the radio booted without a hardware configuration.
 
-The device name is the same string on USB, Bluetooth Classic, and BLE, and includes the RF band, for example `kv4p-vhf-A1B2C3` or `kv4p-uhf-A1B2C3`. The suffix is the stable 24-bit chip ID. Android uses the name to correlate a USB connection with a previously paired Bluetooth radio so both transports show the same label. Names are limited to 24 UTF-8 bytes so the full name still fits in a BLE scan response.
+The device name is the same string on USB, Bluetooth Classic, and BLE, and includes the RF band, for example `kv4p-vhf-A1B2C3` or `kv4p-uhf-A1B2C3`. An unconfigured board uses `kv4p-unknown-A1B2C3`. The suffix is the stable 24-bit chip ID. Android uses the name to correlate a USB connection with a previously paired Bluetooth radio so both transports show the same label. Names are limited to 24 UTF-8 bytes so the full name still fits in a BLE scan response.
 
 ### `COMMAND_HOST_DESIRED_STATE` Parameters
 
@@ -261,6 +261,10 @@ When `HOST_STATE_ENABLE_STATUS_REPORTS` is set, firmware sends `COMMAND_DEVICE_S
 Scanning remains Android-owned because Android owns the memory list, memory groups, skip-during-scan flags, offsets, and UI selection. Firmware reports the current squelch state with `DEVICE_STATE_SQUELCHED`; Android uses that received state to decide when to advance to the next memory.
 
 Firmware persists stable radio settings in NVS and restores them on startup before sending `COMMAND_HELLO`: memory id, bandwidth, TX/RX frequencies, TX/RX tones, squelch level, high-power preference, RSSI preference, filter flags, and TX allowed. If NVS is empty, firmware loads safe defaults, marks radio config valid, and starts with TX disabled until the host sends an allowed TX frequency. If persisted TX/RX frequencies are outside the configured RF module's range, firmware clamps them into range and clears `memoryId` to `-1` before applying radio config. Transient state is not restored: sequence, PTT requested, RX audio open, status-report enablement, and SQ open override always start clear.
+
+### `COMMAND_HOST_HW_CONFIG` Parameters **(Host → ESP32)**
+
+When `FEATURE_HOST_HW_CONFIG` is set in `HELLO`, command `0x10` carries a 22-byte, packed hardware configuration: twelve signed pin bytes in `PinConfig` order; little-endian `float` ADC bias; one-byte ADC attenuation and volume; three RGB stopped-color bytes; and one-byte RF module type (`0` VHF, `1` UHF). Runtime feature flags are derived from the pins. A board accepts supported pin and radio values while not transmitting, writes the complete configuration to the `hwconfig` NVS namespace, and reboots. There is no separate response: the host confirms the write from the next `HELLO` with `FEATURE_NVS_MISSING` clear. Invalid payloads or failed NVS writes leave the connection running without a reboot. Android's firmware flasher writes firmware only; production NVS images remain available for factory provisioning.
 
 ### `COMMAND_WINDOW_UPDATE` Parameters **(ESP32 → Android)**
 

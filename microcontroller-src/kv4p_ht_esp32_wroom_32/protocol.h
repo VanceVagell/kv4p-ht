@@ -48,6 +48,7 @@ enum RcvCommand {
   COMMAND_HOST_DESIRED_STATE = 0x0D, // [COMMAND_HOST_DESIRED_STATE(HostDesiredState)]
   COMMAND_HOST_TX_DIGITAL = 0x0E, // [COMMAND_HOST_TX_DIGITAL(7-byte Codec2 1300 frame)]
   COMMAND_HOST_TX_AX25 = 0x0F, // [float freqTx, uint8 bw, uint8 ctcssTx, AX.25 bytes]
+  COMMAND_HOST_HW_CONFIG = 0x10, // [HardwareConfigPayload]
 };
 
 // Outgoing commands (ESP32 -> Android)
@@ -80,6 +81,7 @@ REQUIRE_TRIVIALLY_COPYABLE(Version);
 #define FEATURE_HAS_PHY_PTT (1 << 1)
 #define FEATURE_HAS_ESP32_AFSK (1 << 2)
 #define FEATURE_HAS_FREEDV_2400B (1 << 3)
+#define FEATURE_HOST_HW_CONFIG (1 << 4)
 #define FEATURE_HAS_NVS_STATUS (1 << 5)
 #define FEATURE_NVS_MISSING    (1 << 6)
 
@@ -131,6 +133,19 @@ static constexpr uint16_t HOST_STATE_GLOBAL_FLAG_MASK =
   | HOST_STATE_FILTER_LOW
   | HOST_STATE_TX_ALLOWED
   | HOST_STATE_FREEDV_2400B;
+
+// The host sends fixed-width fields; runtime-only feature bits are derived
+// from the pins after the config is loaded on the next boot.
+struct [[gnu::packed]] HardwareConfigPayload {
+  PinConfig pins;
+  float adcBias;
+  uint8_t adcAttenuation;
+  uint8_t volume;
+  RGBColor stoppedColor;
+  uint8_t rfModuleType;
+};
+static_assert(sizeof(HardwareConfigPayload) == 22, "Hardware config wire size changed");
+REQUIRE_TRIVIALLY_COPYABLE(HardwareConfigPayload);
 
 struct ProtocolSession {
   Stream *stream;

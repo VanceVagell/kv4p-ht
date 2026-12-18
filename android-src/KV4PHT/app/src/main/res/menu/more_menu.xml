@@ -7,6 +7,9 @@
         <item android:id="@+id/flash_firmware"
             android:title="@string/flash_firmware_menu_item" android:enabled="false" />
 
+        <item android:id="@+id/write_nvs"
+            android:title="@string/write_nvs_menu_item" android:enabled="false" />
+
         <item android:id="@+id/settings"
             android:title="@string/settings" />
     </group>

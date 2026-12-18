@@ -230,6 +230,7 @@ public class RadioAudioService extends Service {
     private String usbPermissionDeniedDeviceId;
     @Getter
     private Protocol.Sender hostToEsp32;
+    private volatile boolean hostHwConfigSupported;
     @Getter
     private final RadioModuleController radioModule = new RadioModuleController();
     private final KissParser esp32DataStreamParser = new KissParser(this::handleParsedCommand, this::handleEsp32Ax25Packet);
@@ -2696,6 +2697,14 @@ public class RadioAudioService extends Service {
         }
 
         handleHello(helloPayload);
+        if (version.isHasNvsStatus() && version.isNvsMissing()) {
+            getHostToEsp32().setFlowControlWindow(version.getWindowSize());
+            handleInitialDeviceState(helloPayload.getDeviceState());
+            markRadioTransportReady();
+            setMode(RadioMode.UNKNOWN);
+            updateNvsStatus(version);
+            return;
+        }
         if (Protocol.RadioStatus.RADIO_STATUS_NOT_FOUND.equals(version.getRadioModuleStatus())) {
             Log.w(TAG, handshakeLog(handshakeId, "radio module not found"));
             setMode(RadioMode.BAD_FIRMWARE);
@@ -2777,11 +2786,13 @@ public class RadioAudioService extends Service {
     }
 
     private void clearRadioTypeAndLimits() {
+        hostHwConfigSupported = false;
         radioModule.clearFirmwareVersion();
         callbacks.setRadioType(RadioModuleType.UNKNOWN);
     }
 
     public void handleHello(Protocol.Hello hello) {
+        hostHwConfigSupported = hello.getVersion().isHasHostHwConfig();
         radioModule.seedFirmwareVersion(hello.getVersion());
         markActiveFirmwareStatus(FirmwareStatus.OK);
         callbacks.setRadioType(getRadioType());
@@ -3110,6 +3121,24 @@ public class RadioAudioService extends Service {
             && transport.supportsFirmwareFlashing();
     }
 
+    public void sendHardwareConfig(Protocol.HardwareConfig config) {
+        if (config == null) throw new IllegalArgumentException("Hardware config is required");
+        handler.post(() -> {
+            RadioTransport transport = activeTransport.get();
+            Protocol.Sender sender = hostToEsp32;
+            if (transport != null && transport.isReady() && sender != null
+                    && hostHwConfigSupported && getFirmwareStatus() == FirmwareStatus.OK) {
+                sender.sendHardwareConfig(config);
+            }
+        });
+    }
+
+    public boolean canWriteNvsConfig() {
+        RadioTransport transport = activeTransport.get();
+        return transport != null && transport.isReady() && hostToEsp32 != null
+                && hostHwConfigSupported && getFirmwareStatus() == FirmwareStatus.OK;
+    }
+
     public FirmwareStatus getFirmwareStatus() {
         RadioTransport transport = activeTransport.get();
         return transport == null
@@ -3123,10 +3152,6 @@ public class RadioAudioService extends Service {
             return NvsStatus.UNKNOWN;
         }
         return nvsStatusByDevice.getOrDefault(transport.getDeviceId(), NvsStatus.UNKNOWN);
-    }
-
-    public boolean shouldFlashNvsConfig() {
-        return getFirmwareStatus() != FirmwareStatus.OK || getNvsStatus() != NvsStatus.OK;
     }
 
     public UsbSerialPort getSerialPort() {
