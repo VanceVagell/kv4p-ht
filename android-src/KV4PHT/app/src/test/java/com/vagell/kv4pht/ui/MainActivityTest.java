@@ -111,9 +111,11 @@ public class MainActivityTest {
         serviceField.setAccessible(true);
         serviceField.set(activity, new RadioAudioService() {
             @Override public boolean canWriteNvsConfig() { return true; }
-            @Override public void setScanning(boolean scanning) { }
-            @Override public void endPtt() { }
-            @Override public void sendHardwareConfig(Protocol.HardwareConfig config) { sent[0] = config; }
+            @Override public void sendHardwareConfig(Protocol.HardwareConfig config,
+                    HardwareConfigTarget target, java.util.function.Consumer<Boolean> onSent) {
+                sent[0] = config;
+                onSent.accept(true);
+            }
         });
 
         View dialogView = activity.getLayoutInflater().inflate(R.layout.dialog_write_nvs, null);
@@ -124,9 +126,10 @@ public class MainActivityTest {
         dialog.show();
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
         Method populate = MainActivity.class.getDeclaredMethod("populateWriteNvsDialog",
-                AlertDialog.class, View.class, HardwareConfigCatalog.class);
+                AlertDialog.class, View.class, HardwareConfigCatalog.class,
+                RadioAudioService.HardwareConfigTarget.class);
         populate.setAccessible(true);
-        populate.invoke(activity, dialog, dialogView, HardwareConfigCatalog.loadBundled(activity));
+        populate.invoke(activity, dialog, dialogView, HardwareConfigCatalog.loadBundled(activity), null);
         ShadowLooper.idleMainLooper();
         assertEquals(View.GONE, dialogView.findViewById(R.id.writeNvsLoading).getVisibility());
         assertEquals(View.VISIBLE, dialogView.findViewById(R.id.writeNvsSelection).getVisibility());

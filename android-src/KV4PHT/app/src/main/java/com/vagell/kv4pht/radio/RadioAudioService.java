@@ -114,6 +114,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 
 /**
  * Background service that manages the connection to the ESP32 (to control the radio), and
@@ -3121,22 +3122,47 @@ public class RadioAudioService extends Service {
             && transport.supportsFirmwareFlashing();
     }
 
-    public void sendHardwareConfig(Protocol.HardwareConfig config) {
+    public static final class HardwareConfigTarget {
+        private final RadioTransport transport;
+
+        private HardwareConfigTarget(RadioTransport transport) {
+            this.transport = transport;
+        }
+    }
+
+    public HardwareConfigTarget getHardwareConfigTarget() {
+        RadioTransport transport = activeTransport.get();
+        return canWriteNvsConfig(transport) ? new HardwareConfigTarget(transport) : null;
+    }
+
+    public void sendHardwareConfig(Protocol.HardwareConfig config, HardwareConfigTarget target,
+                                   Consumer<Boolean> onSent) {
         if (config == null) throw new IllegalArgumentException("Hardware config is required");
+        if (onSent == null) throw new IllegalArgumentException("Send callback is required");
         handler.post(() -> {
             RadioTransport transport = activeTransport.get();
-            Protocol.Sender sender = hostToEsp32;
-            if (transport != null && transport.isReady() && sender != null
-                    && hostHwConfigSupported && getFirmwareStatus() == FirmwareStatus.OK) {
-                sender.sendHardwareConfig(config);
+            boolean sent = target != null && transport == target.transport && canWriteNvsConfig(transport);
+            if (sent) {
+                try {
+                    setScanning(false);
+                    endPtt();
+                    hostToEsp32.sendHardwareConfig(config);
+                } catch (RuntimeException error) {
+                    Log.e(TAG, "Could not send hardware configuration", error);
+                    sent = false;
+                }
             }
+            onSent.accept(sent);
         });
     }
 
     public boolean canWriteNvsConfig() {
-        RadioTransport transport = activeTransport.get();
+        return canWriteNvsConfig(activeTransport.get());
+    }
+
+    private boolean canWriteNvsConfig(RadioTransport transport) {
         return transport != null && transport.isReady() && hostToEsp32 != null
-                && hostHwConfigSupported && getFirmwareStatus() == FirmwareStatus.OK;
+                && hostHwConfigSupported && firmwareStatus(transport.getDeviceId()) == FirmwareStatus.OK;
     }
 
     public FirmwareStatus getFirmwareStatus() {

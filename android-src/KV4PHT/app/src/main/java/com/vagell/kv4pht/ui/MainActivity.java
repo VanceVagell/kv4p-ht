@@ -1847,7 +1847,9 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void showWriteNvsDialog() {
-        if (radioAudioService == null || !radioAudioService.canWriteNvsConfig()) {
+        RadioAudioService.HardwareConfigTarget target = radioAudioService == null
+                ? null : radioAudioService.getHardwareConfigTarget();
+        if (target == null) {
             showSimpleSnackbar(getString(R.string.write_nvs_unavailable));
             return;
         }
@@ -1866,7 +1868,7 @@ public class MainActivity extends AppCompatActivity {
                 HardwareConfigCatalog catalog = HardwareConfigCatalog.load(this);
                 runOnUiThread(() -> {
                     if (dialog.isShowing() && !isFinishing() && !isDestroyed()) {
-                        populateWriteNvsDialog(dialog, dialogView, catalog);
+                        populateWriteNvsDialog(dialog, dialogView, catalog, target);
                     }
                 });
             } catch (IOException | JSONException error) {
@@ -1882,7 +1884,8 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void populateWriteNvsDialog(androidx.appcompat.app.AlertDialog dialog, View dialogView,
-                                        HardwareConfigCatalog catalog) {
+                                        HardwareConfigCatalog catalog,
+                                        RadioAudioService.HardwareConfigTarget target) {
         dialogView.findViewById(R.id.writeNvsLoading).setVisibility(GONE);
         dialogView.findViewById(R.id.writeNvsSelection).setVisibility(VISIBLE);
         dialog.setMessage(getString(R.string.write_nvs_message));
@@ -1906,7 +1909,7 @@ public class MainActivity extends AppCompatActivity {
         dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
             HardwareConfigCatalog.Board board = catalog.getBoards().get(pcbSpinner.getSelectedItemPosition() - 1);
             String band = bandSpinner.getSelectedItemPosition() == 1 ? "vhf" : "uhf";
-            writeNvsConfig(board, band);
+            writeNvsConfig(board, band, target);
             dialog.dismiss();
         });
         AdapterView.OnItemSelectedListener listener = new AdapterView.OnItemSelectedListener() {
@@ -1926,17 +1929,19 @@ public class MainActivity extends AppCompatActivity {
         bandSpinner.setOnItemSelectedListener(listener);
     }
 
-    private void writeNvsConfig(HardwareConfigCatalog.Board board, String band) {
-        if (radioAudioService == null || !radioAudioService.canWriteNvsConfig()) {
+    private void writeNvsConfig(HardwareConfigCatalog.Board board, String band,
+                                RadioAudioService.HardwareConfigTarget target) {
+        if (radioAudioService == null) {
             showSimpleSnackbar(getString(R.string.write_nvs_unavailable));
             return;
         }
         try {
             Protocol.HardwareConfig config = board.toHardwareConfig(band);
-            radioAudioService.setScanning(false);
-            radioAudioService.endPtt();
-            radioAudioService.sendHardwareConfig(config);
-            showSimpleSnackbar(getString(R.string.write_nvs_sent));
+            radioAudioService.sendHardwareConfig(config, target, sent -> {
+                if (!isFinishing() && !isDestroyed()) {
+                    showSimpleSnackbar(getString(sent ? R.string.write_nvs_sent : R.string.write_nvs_unavailable));
+                }
+            });
         } catch (JSONException e) {
             Log.e(LOG_TAG, "Failed to load NVS template", e);
             showSimpleSnackbar(getString(R.string.write_nvs_failed));

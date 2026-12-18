@@ -490,11 +490,11 @@ void initRadio(bool isHigh) {
 
 void handleCommands(ProtocolSession &session, RcvCommand command, uint8_t *params, size_t param_len) {
   if (command == COMMAND_HOST_HW_CONFIG) {
-    if (param_len != sizeof(HardwareConfigPayload)) return;
-    HardwareConfigPayload config;
-    memcpy(&config, params, sizeof(config));
-    if (mode == MODE_TX || !validHardwareConfig(config)) return;
-    if (!saveHardwareConfig(config)) return;
+    if (param_len == sizeof(HardwareConfigPayload)) {
+      HardwareConfigPayload config;
+      memcpy(&config, params, sizeof(config));
+      if (validHardwareConfig(config)) saveHardwareConfig(config);
+    }
     ESP.restart();
     return;
   }

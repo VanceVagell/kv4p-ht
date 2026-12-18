@@ -34,6 +34,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -49,6 +50,7 @@ import org.robolectric.shadows.AudioDeviceInfoBuilder;
 import org.robolectric.shadows.ShadowAudioManager;
 import org.robolectric.shadows.ShadowAudioTrack;
 import org.robolectric.shadows.ShadowBluetoothAdapter;
+import org.robolectric.shadows.ShadowLooper;
 import org.robolectric.Shadows;
 import org.robolectric.util.ReflectionHelpers;
 
@@ -75,6 +77,24 @@ public class RadioAudioServiceTest {
                 Protocol.FirmwareVersion.builder().hasNvsStatus(true).nvsMissing(false).build()));
         assertEquals(NvsStatus.MISSING, RadioAudioService.nvsStatusFromVersion(
                 Protocol.FirmwareVersion.builder().hasNvsStatus(true).nvsMissing(true).build()));
+    }
+
+    @Test public void hardwareConfigWriteRejectsAChangedRadioOnTheSameUsbPort() {
+        List<byte[]> frames = new ArrayList<>();
+        ReflectionHelpers.setField(service, "hostToEsp32", new Protocol.Sender(frames::add, false));
+        ReflectionHelpers.setField(service, "hostHwConfigSupported", true);
+        Map<String, FirmwareStatus> statuses = ReflectionHelpers.getField(service, "firmwareStatusByDevice");
+        statuses.put("same-port", FirmwareStatus.OK);
+        setActiveTransport(readyTransport("same-port"));
+        RadioAudioService.HardwareConfigTarget target = service.getHardwareConfigTarget();
+        assertNotNull(target);
+
+        setActiveTransport(readyTransport("same-port"));
+        boolean[] sent = {true};
+        service.sendHardwareConfig(Protocol.HardwareConfig.builder().build(), target, value -> sent[0] = value);
+        ShadowLooper.idleMainLooper();
+        assertFalse(sent[0]);
+        assertTrue(frames.isEmpty());
     }
 
     @Test public void registeringCallbacksReplaysCurrentRadioBand() {
@@ -1139,6 +1159,19 @@ public class RadioAudioServiceTest {
     private void setActiveTransport(RadioTransport transport) {
         AtomicReference<RadioTransport> active = ReflectionHelpers.getField(service, "activeTransport");
         active.set(transport);
+    }
+
+    private RadioTransport readyTransport(String deviceId) {
+        return new RadioTransport() {
+            @Override public void start(Listener listener) { throw new UnsupportedOperationException(); }
+            @Override public void close() { }
+            @Override public boolean isReady() { return true; }
+            @Override public void writeAsync(byte[] bytes) { throw new UnsupportedOperationException(); }
+            @Override public boolean supportsFirmwareFlashing() { return false; }
+            @Override public boolean prepareForFirmwareFlashing() { return false; }
+            @Override public String getName() { return deviceId; }
+            @Override public String getDeviceId() { return deviceId; }
+        };
     }
 
     private int captureSession() throws Exception {

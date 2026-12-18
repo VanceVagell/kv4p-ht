@@ -20,6 +20,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #include <Arduino.h>
 #include <Preferences.h>
 #include <cmath>
+#include <cstdlib>
 #include "globals.h"
 #include "debug.h"
 
@@ -29,8 +30,8 @@ Preferences prefs;
 bool hwConfigMissingAtBoot = false;
 
 bool isHardwareConfigExists() {
-  prefs.begin("hwconfig", true); // read-only
-  bool exists = prefs.isKey("HWCONFIG")
+  if (!prefs.begin("hwconfig", true)) return false;
+  bool exists = prefs.getBool("HWCONFIG", false)
     && prefs.isKey("PIN_RF_RXD") && prefs.isKey("PIN_RF_TXD")
     && prefs.isKey("PIN_AUDIO_OUT") && prefs.isKey("PIN_AUDIO_IN")
     && prefs.isKey("PIN_PTT") && prefs.isKey("PIN_PD")
@@ -44,8 +45,8 @@ bool isHardwareConfigExists() {
   return exists;
 } 
 
-void loadHardwareConfig() {
-  prefs.begin("hwconfig", true); // read-only
+bool loadHardwareConfig() {
+  if (!prefs.begin("hwconfig", true)) return false;
   hw.pins.pinRfModuleRxd   = prefs.getChar("PIN_RF_RXD", -1);
   hw.pins.pinRfModuleTxd   = prefs.getChar("PIN_RF_TXD", -1);
   hw.pins.pinAudioOut      = prefs.getChar("PIN_AUDIO_OUT", -1);
@@ -59,12 +60,16 @@ void loadHardwareConfig() {
   hw.pins.pinLed           = prefs.getChar("PIN_LED", -1);
   hw.pins.pinHl            = prefs.getChar("PIN_HL", -1);
   hw.adcAttenuation        = (adc_atten_t) prefs.getChar("ADC_ATTEN", -1);
-  hw.adcBias               = prefs.getString("ADC_BIAS", "").toFloat();
-  prefs.getBytes("STOPPED_COLOR", &hw.stoppedColor, sizeof(RGBColor));
+  String adcBiasText = prefs.getString("ADC_BIAS", "");
+  char *end = nullptr;
+  hw.adcBias = strtof(adcBiasText.c_str(), &end);
+  bool biasValid = end != adcBiasText.c_str() && *end == '\0';
+  bool colorValid = prefs.getBytes("STOPPED_COLOR", &hw.stoppedColor, sizeof(RGBColor)) == sizeof(RGBColor);
   // Production v1.x NVS images predate the VOLUME key.
-  hw.volume                = prefs.getUChar("VOLUME", 8);
+  hw.volume                = prefs.getChar("VOLUME", 8);
   hw.rfModuleType          = (RfModuleType) prefs.getUChar("RF_MODULE_TYPE", RF_MODULE_UNKNOWN);
   prefs.end();
+  return biasValid && colorValid;
 }
 
 bool validHardwareConfigPin(int8_t pin, bool output, bool optional = false) {
@@ -110,7 +115,7 @@ bool saveHardwareConfig(const HardwareConfigPayload &config) {
   saved &= prefs.putChar("ADC_ATTEN", config.adcAttenuation) == 1;
   saved &= prefs.putString("ADC_BIAS", String(config.adcBias, 6)) > 0;
   saved &= prefs.putBytes("STOPPED_COLOR", &config.stoppedColor, sizeof(RGBColor)) == sizeof(RGBColor);
-  saved &= prefs.putUChar("VOLUME", config.volume) == 1;
+  saved &= prefs.putChar("VOLUME", static_cast<int8_t>(config.volume)) == 1;
   saved &= prefs.putUChar("RF_MODULE_TYPE", config.rfModuleType) == 1;
   if (saved) saved = prefs.putBool("HWCONFIG", true) == 1;
   prefs.end();
@@ -122,7 +127,16 @@ void inline boardSetup() {
   if (hwConfigMissingAtBoot) {
     return;
   }
-  loadHardwareConfig();
+  bool loaded = loadHardwareConfig();
+  HardwareConfigPayload config = {
+    hw.pins, hw.adcBias, static_cast<uint8_t>(hw.adcAttenuation), hw.volume,
+    hw.stoppedColor, static_cast<uint8_t>(hw.rfModuleType)
+  };
+  hwConfigMissingAtBoot = !loaded || !validHardwareConfig(config);
+  if (hwConfigMissingAtBoot) {
+    hw.rfModuleType = RF_MODULE_UNKNOWN;
+    return;
+  }
   // Set up the hardware features
   hw.features.hasHL = (hw.pins.pinHl != -1);
   hw.features.hasPhysPTT = (hw.pins.pinPttPhys1 != -1 || hw.pins.pinPttPhys2 != -1);
