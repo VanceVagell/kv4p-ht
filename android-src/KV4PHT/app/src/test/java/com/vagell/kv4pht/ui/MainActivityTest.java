@@ -35,6 +35,7 @@ import com.google.android.material.snackbar.Snackbar;
 import com.vagell.kv4pht.R;
 import com.vagell.kv4pht.firmware.HardwareConfigCatalog;
 import com.vagell.kv4pht.radio.RadioAudioService;
+import com.vagell.kv4pht.radio.RadioMode;
 import com.vagell.kv4pht.radio.Protocol;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -100,7 +101,11 @@ public class MainActivityTest {
         for (int i = 0; i < menu.size(); i++) {
             groupIds.add(menu.getItem(i).getGroupId());
         }
-        assertEquals(3, groupIds.size());
+        assertEquals(4, groupIds.size());
+        assertEquals(R.id.settings, menu.getItem(0).getItemId());
+        assertEquals(R.id.connect_radio, menu.getItem(1).getItemId());
+        assertEquals(R.id.flash_firmware, menu.getItem(3).getItemId());
+        assertEquals(R.id.write_nvs, menu.getItem(4).getItemId());
     }
 
     @Test public void writeNvsDialogRequiresSelectionsAndSendsTheSelectedTemplate() throws Exception {
@@ -164,6 +169,38 @@ public class MainActivityTest {
                     com.google.android.material.R.id.snackbar_action);
             assertEquals(activity.getString(R.string.update_now_action), action.getText().toString());
         }
+    }
+
+    @Test public void flashConfirmationDefaultsToKeepingNvsAndPassesEraseChoice() throws Exception {
+        MainActivity activity = Robolectric.buildActivity(MainActivity.class).get();
+        activity.setContentView(R.layout.activity_main);
+        Field serviceField = MainActivity.class.getDeclaredField("radioAudioService");
+        serviceField.setAccessible(true);
+        serviceField.set(activity, new RadioAudioService() {
+            @Override public boolean canFlashFirmware() { return true; }
+            @Override public void setScanning(boolean scanning) { }
+            @Override public void endPtt() { }
+            @Override public void setMode(RadioMode mode) { }
+        });
+
+        Method show = MainActivity.class.getDeclaredMethod("startFirmwareActivity");
+        show.setAccessible(true);
+        show.invoke(activity);
+        AlertDialog dialog = (AlertDialog) ShadowDialog.getLatestDialog();
+        assertNotNull(dialog);
+        com.google.android.material.checkbox.MaterialCheckBox eraseFlash =
+                dialog.findViewById(R.id.eraseFlashCheckbox);
+        assertNotNull(eraseFlash);
+        assertFalse(eraseFlash.isChecked());
+        eraseFlash.performClick();
+        assertTrue(eraseFlash.isChecked());
+
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+        ShadowLooper.idleMainLooper();
+        org.robolectric.shadows.ShadowActivity.IntentForResult launched =
+                Shadows.shadowOf(activity).getNextStartedActivityForResult();
+        assertNotNull(launched);
+        assertTrue(launched.intent.getBooleanExtra(FirmwareActivity.EXTRA_ERASE_FLASH, false));
     }
 
     @Test public void communityHelpDialogOpensDiscordInvite() throws Exception {

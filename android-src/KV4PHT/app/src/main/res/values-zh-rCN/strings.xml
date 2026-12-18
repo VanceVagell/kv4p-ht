@@ -179,7 +179,10 @@
     <string name="app_version">应用版本</string>
     <string name="firmware_version">固件版本</string>
     <string name="flash_firmware_title">刷写电台？</string>
-    <string name="flash_firmware_message">这将替换您 kv4p HT 上的固件。</string>
+    <string name="flash_firmware_message">这将替换 kv4p HT 的固件。完整擦除还会删除硬件配置和已保存的电台设置；刷写后需要重新写入 NVS。</string>
+    <string name="flash_firmware_erase_option">刷写前擦除全部闪存</string>
+    <string name="firmware_flashed_after_erase">固件刷写完成。请重新连接并写入 NVS。</string>
+    <string name="erasing_flash_display">正在擦除闪存…</string>
     <string name="flash_firmware_button">刷写</string>
     <string name="firmware_flash_requires_usb">请通过 USB 连接电台以进行刷写</string>
     <string name="aprs_message_not_accepted">APRS 消息未被接受发送。</string>

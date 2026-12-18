@@ -19,6 +19,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 package com.vagell.kv4pht.ui;
 
 import android.app.Activity;
+import android.content.Intent;
 import android.graphics.Color;
 import android.os.Bundle;
 import android.util.Log;
@@ -45,6 +46,8 @@ import static com.google.android.material.snackbar.BaseTransientBottomBar.LENGTH
 
 public class FirmwareActivity extends AppCompatActivity {
 
+    public static final String EXTRA_ERASE_FLASH = "com.vagell.kv4pht.EXTRA_ERASE_FLASH";
+
     private final ExecutorService executor = Executors.newFixedThreadPool(2);
     private Snackbar errorSnackbar;
     private RadioServiceConnector serviceConnector;
@@ -58,11 +61,13 @@ public class FirmwareActivity extends AppCompatActivity {
     private View firmwareButtons;
     private View topLevelView;
     private UsbSerialPort serialPort;
+    private boolean eraseFlash;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_firmware);
+        eraseFlash = getIntent().getBooleanExtra(EXTRA_ERASE_FLASH, false);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         serviceConnector = new RadioServiceConnector(this);
         firmwareStatusText = findViewById(R.id.firmwareStatusText);
@@ -119,6 +124,7 @@ public class FirmwareActivity extends AppCompatActivity {
         flashingTask = executor.submit(() -> FirmwareUtils.flashFirmware(
             this,
             serialPort,
+            eraseFlash,
             new FirmwareUtils.FirmwareCallback() {
                 @Override
                 public void connectedToBootloader() {
@@ -132,9 +138,17 @@ public class FirmwareActivity extends AppCompatActivity {
                     });
                 }
                 @Override
+                public void erasingFlash() {
+                    runOnUiThread(() -> {
+                        setStatusText(getString(R.string.erasing_flash_display));
+                        progressIndicator.setIndeterminate(true);
+                    });
+                }
+                @Override
                 public void reportProgress(int percent) {
                     runOnUiThread(() -> {
                         setStatusText(progressText(percent));
+                        progressIndicator.setIndeterminate(false);
                         progressIndicator.setProgress(percent);
                     });
                 }
@@ -143,7 +157,8 @@ public class FirmwareActivity extends AppCompatActivity {
                     Log.d("FirmwareActivity", "Flashing done: " + success);
                     runOnUiThread(() -> {
                         if (success) {
-                            setResult(Activity.RESULT_OK);
+                            setResult(Activity.RESULT_OK,
+                                    new Intent().putExtra(EXTRA_ERASE_FLASH, eraseFlash));
                             finish();
                         } else {
                             showErrorSnackBar(serialPort);

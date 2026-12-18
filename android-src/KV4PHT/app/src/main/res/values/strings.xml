@@ -207,7 +207,10 @@
     </string-array>
     <string name="mhz">MHz</string>
     <string name="flash_firmware_title">Flash radio?</string>
-    <string name="flash_firmware_message">This will replace the firmware on your kv4p HT.</string>
+    <string name="flash_firmware_message">This will replace the firmware on your kv4p HT. A full erase also deletes its hardware configuration and saved radio settings; you will need to write NVS after flashing.</string>
+    <string name="flash_firmware_erase_option">Erase all flash before flashing</string>
+    <string name="firmware_flashed_after_erase">Firmware flashed. Reconnect to write NVS.</string>
+    <string name="erasing_flash_display">Erasing flash…</string>
     <string name="flash_firmware_button">Flash</string>
     <string name="firmware_flash_requires_usb">Connect the radio by USB to flash it</string>
     <string name="aprs_message_not_accepted">APRS message was not accepted for transmission.</string>

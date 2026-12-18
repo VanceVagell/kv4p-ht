@@ -18,6 +18,7 @@ import com.vagell.kv4pht.R;
 import org.dkaukov.esp32.chip.FlashRegion;
 import org.dkaukov.esp32.core.EspFlasherApi;
 import org.dkaukov.esp32.core.EspFlasherApi.StartStage;
+import org.dkaukov.esp32.core.EspFlasherApi.StubReadyStage;
 import org.dkaukov.esp32.io.ProgressCallback;
 import org.dkaukov.esp32.io.SerialTransport;
 import org.dkaukov.esp32.protocol.EspFlasherProtocol;
@@ -60,11 +61,13 @@ public final class FirmwareUtils {
 
     public interface FirmwareCallback {
         void connectedToBootloader();
+        void erasingFlash();
         void reportProgress(int percent);
         void doneFlashing(boolean success);
     }
 
-    public static void flashFirmware(Context ctx, UsbSerialPort usbSerialPort, FirmwareCallback callback) {
+    public static void flashFirmware(Context ctx, UsbSerialPort usbSerialPort,
+                                     boolean eraseFlash, FirmwareCallback callback) {
         if (!isFlashing.compareAndSet(false, true)) {
             Log.w(TAG, "Warning: Already flashing.");
             return;
@@ -80,9 +83,15 @@ public final class FirmwareUtils {
             StartStage flasher = EspFlasherApi.connect(getSerialTransport(usbSerialPort))
                 .withCallBack(getProgressCallback(flashRegions, callback));
             callback.connectedToBootloader();
-            flasher.withBaudRate(EspFlasherApi.ESP_ROM_BAUD_HIGHEST, b -> setBaudRate(usbSerialPort, b))
+            StubReadyStage stub = flasher.withBaudRate(EspFlasherApi.ESP_ROM_BAUD_HIGHEST,
+                        b -> setBaudRate(usbSerialPort, b))
                 .chipDetect()
-                .loadStub()
+                .loadStub();
+            if (eraseFlash) {
+                callback.erasingFlash();
+                stub.eraseFlash();
+            }
+            stub
                 .withCompression(false)
                 .writeFlash(ESP32.getRegion(FlashRegion.BOOTLOADER), flashRegions.get(FlashRegion.BOOTLOADER))
                 .writeFlash(ESP32.getRegion(FlashRegion.PARTITION_TABLE), flashRegions.get(FlashRegion.PARTITION_TABLE))

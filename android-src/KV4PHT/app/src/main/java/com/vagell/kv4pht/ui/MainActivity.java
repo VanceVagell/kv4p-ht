@@ -1796,7 +1796,9 @@ public class MainActivity extends AppCompatActivity {
         if (resultCode != Activity.RESULT_OK) {
             return;
         }
-        showSimpleSnackbar(getString(R.string.successfully_updated_firmware));
+        boolean erasedFlash = data != null && data.getBooleanExtra(FirmwareActivity.EXTRA_ERASE_FLASH, false);
+        showSimpleSnackbar(getString(erasedFlash
+                ? R.string.firmware_flashed_after_erase : R.string.successfully_updated_firmware));
         if (radioAudioService != null) {
             radioAudioService.renegotiateAfterFlashing();
         }
@@ -1829,6 +1831,19 @@ public class MainActivity extends AppCompatActivity {
             showSimpleSnackbar(getString(R.string.firmware_flash_requires_usb));
             return;
         }
+        View dialogView = getLayoutInflater().inflate(R.layout.dialog_flash_firmware, null);
+        com.google.android.material.checkbox.MaterialCheckBox eraseFlash =
+                dialogView.findViewById(R.id.eraseFlashCheckbox);
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.flash_firmware_title)
+                .setView(dialogView)
+                .setPositiveButton(R.string.flash_firmware_button,
+                        (dialog, which) -> launchFirmwareActivity(eraseFlash.isChecked()))
+                .setNegativeButton(R.string.cancel_display, null)
+                .show();
+    }
+
+    private void launchFirmwareActivity(boolean eraseFlash) {
         // Stop any scanning or transmitting
         if (radioAudioService != null) {
             radioAudioService.setScanning(false);
@@ -1843,6 +1858,7 @@ public class MainActivity extends AppCompatActivity {
         // Actually start the firmware activity
         Intent intent = new Intent("com.vagell.kv4pht.FIRMWARE_ACTION");
         intent.putExtra(EXTRA_REQUEST_CODE, REQUEST_FIRMWARE);
+        intent.putExtra(FirmwareActivity.EXTRA_ERASE_FLASH, eraseFlash);
         startActivityForResult(intent, REQUEST_FIRMWARE);
     }
 
@@ -2017,21 +2033,11 @@ public class MainActivity extends AppCompatActivity {
         Context themedContext = new ContextThemeWrapper(this, R.style.Custom_PopupMenu);
         PopupMenu moreMenu = new PopupMenu(themedContext, view);
         moreMenu.inflate(R.menu.more_menu);
-        MainActivity activity = this;
         moreMenu.setOnMenuItemClickListener(item -> {
                 if (item.getItemId() == R.id.import_from_repeaterbook) {
                     startFindRepeatersActivity();
                 } else if (item.getItemId() == R.id.flash_firmware) {
-                    new MaterialAlertDialogBuilder(activity)
-                            .setTitle(getString(R.string.flash_firmware_title))
-                            .setMessage(getString(R.string.flash_firmware_message))
-                            .setPositiveButton(getString(R.string.flash_firmware_button), (d, i) -> {
-                                startFirmwareActivity();
-                            })
-                            .setNegativeButton(getString(R.string.cancel_display), (d, i) -> {
-                                // Do nothing.
-                            })
-                            .show();
+                    startFirmwareActivity();
                 } else if (item.getItemId() == R.id.write_nvs) {
                     showWriteNvsDialog();
                 } else if (item.getItemId() == R.id.settings) {
