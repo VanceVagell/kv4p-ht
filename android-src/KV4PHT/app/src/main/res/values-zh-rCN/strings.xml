@@ -185,6 +185,7 @@
     <string name="erasing_flash_display">正在擦除闪存…</string>
     <string name="flash_firmware_button">刷写</string>
     <string name="firmware_flash_requires_usb">请通过 USB 连接电台以进行刷写</string>
+    <string name="firmware_flash_radio_changed">电台已更换。请选择电台后重试刷写。</string>
     <string name="aprs_message_not_accepted">APRS 消息未被接受发送。</string>
     <string name="physical_button_1">物理按钮 1</string>
     <string name="physical_button_2">物理按钮 2</string>

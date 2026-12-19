@@ -97,6 +97,20 @@ public class RadioAudioServiceTest {
         assertTrue(frames.isEmpty());
     }
 
+    @Test public void firmwareFlashRejectsAChangedRadioOnTheSameUsbPort() {
+        int[] prepareAttempts = {0};
+        setActiveTransport(readyFlashTransport("same-port", prepareAttempts));
+        String target = service.captureFirmwareFlashTarget();
+        assertNotNull(target);
+
+        setActiveTransport(readyFlashTransport("same-port", prepareAttempts));
+        AtomicReference<String> prepared = new AtomicReference<>("not called");
+        service.prepareFirmwareFlashing(target, prepared::set);
+        ShadowLooper.idleMainLooper();
+        assertNull(prepared.get());
+        assertEquals(0, prepareAttempts[0]);
+    }
+
     @Test public void registeringCallbacksReplaysCurrentRadioBand() {
         List<RadioAudioService.RadioModuleType> bands = new ArrayList<>();
         service.setCallbacks(new RadioAudioService.RadioAudioServiceCallbacks() {
@@ -1169,6 +1183,22 @@ public class RadioAudioServiceTest {
             @Override public void writeAsync(byte[] bytes) { throw new UnsupportedOperationException(); }
             @Override public boolean supportsFirmwareFlashing() { return false; }
             @Override public boolean prepareForFirmwareFlashing() { return false; }
+            @Override public String getName() { return deviceId; }
+            @Override public String getDeviceId() { return deviceId; }
+        };
+    }
+
+    private RadioTransport readyFlashTransport(String deviceId, int[] prepareAttempts) {
+        return new RadioTransport() {
+            @Override public void start(Listener listener) { throw new UnsupportedOperationException(); }
+            @Override public void close() { }
+            @Override public boolean isReady() { return true; }
+            @Override public void writeAsync(byte[] bytes) { throw new UnsupportedOperationException(); }
+            @Override public boolean supportsFirmwareFlashing() { return true; }
+            @Override public boolean prepareForFirmwareFlashing() {
+                prepareAttempts[0]++;
+                return true;
+            }
             @Override public String getName() { return deviceId; }
             @Override public String getDeviceId() { return deviceId; }
         };

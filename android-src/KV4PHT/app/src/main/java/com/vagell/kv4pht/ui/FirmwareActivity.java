@@ -47,6 +47,8 @@ import static com.google.android.material.snackbar.BaseTransientBottomBar.LENGTH
 public class FirmwareActivity extends AppCompatActivity {
 
     public static final String EXTRA_ERASE_FLASH = "com.vagell.kv4pht.EXTRA_ERASE_FLASH";
+    public static final String EXTRA_TARGET = "com.vagell.kv4pht.EXTRA_FLASH_TARGET";
+    public static final String EXTRA_TARGET_CHANGED = "com.vagell.kv4pht.EXTRA_FLASH_TARGET_CHANGED";
 
     private final ExecutorService executor = Executors.newFixedThreadPool(2);
     private Snackbar errorSnackbar;
@@ -83,7 +85,13 @@ public class FirmwareActivity extends AppCompatActivity {
     protected void onStart() {
         super.onStart();
         serviceConnector.bind(service -> {
-            serialPort = service.getSerialPort();
+            serialPort = service.getPreparedFirmwareSerialPort(getIntent().getStringExtra(EXTRA_TARGET));
+            if (serialPort == null) {
+                setResult(Activity.RESULT_CANCELED,
+                        new Intent().putExtra(EXTRA_TARGET_CHANGED, true));
+                finish();
+                return;
+            }
             startFlashing(serialPort);
         });
     }

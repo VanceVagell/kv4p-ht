@@ -1794,6 +1794,9 @@ public class MainActivity extends AppCompatActivity {
 
     private void handleFirmwareResult(int resultCode, Intent data) {
         if (resultCode != Activity.RESULT_OK) {
+            if (data != null && data.getBooleanExtra(FirmwareActivity.EXTRA_TARGET_CHANGED, false)) {
+                showSimpleSnackbar(getString(R.string.firmware_flash_radio_changed));
+            }
             return;
         }
         boolean erasedFlash = data != null && data.getBooleanExtra(FirmwareActivity.EXTRA_ERASE_FLASH, false);
@@ -1827,7 +1830,9 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void startFirmwareActivity() {
-        if (!canFlashFirmware()) {
+        RadioAudioService service = radioAudioService;
+        String target = service == null ? null : service.captureFirmwareFlashTarget();
+        if (target == null) {
             showSimpleSnackbar(getString(R.string.firmware_flash_requires_usb));
             return;
         }
@@ -1838,28 +1843,24 @@ public class MainActivity extends AppCompatActivity {
                 .setTitle(R.string.flash_firmware_title)
                 .setView(dialogView)
                 .setPositiveButton(R.string.flash_firmware_button,
-                        (dialog, which) -> launchFirmwareActivity(eraseFlash.isChecked()))
+                        (dialog, which) -> launchFirmwareActivity(service, target, eraseFlash.isChecked()))
                 .setNegativeButton(R.string.cancel_display, null)
                 .show();
     }
 
-    private void launchFirmwareActivity(boolean eraseFlash) {
-        // Stop any scanning or transmitting
-        if (radioAudioService != null) {
-            radioAudioService.setScanning(false);
-            radioAudioService.endPtt();
-        }
-        endPttUi();
-        setScanningUi(false);
-
-        // Tell the radioAudioService to hold on while we flash.
-        radioAudioService.setMode(RadioMode.FLASHING);
-
-        // Actually start the firmware activity
-        Intent intent = new Intent("com.vagell.kv4pht.FIRMWARE_ACTION");
-        intent.putExtra(EXTRA_REQUEST_CODE, REQUEST_FIRMWARE);
-        intent.putExtra(FirmwareActivity.EXTRA_ERASE_FLASH, eraseFlash);
-        startActivityForResult(intent, REQUEST_FIRMWARE);
+    private void launchFirmwareActivity(RadioAudioService service, String target, boolean eraseFlash) {
+        service.prepareFirmwareFlashing(target, preparedTarget -> runOnUiThread(() -> {
+            if (preparedTarget == null) {
+                showSimpleSnackbar(getString(R.string.firmware_flash_radio_changed));
+                return;
+            }
+            endPttUi();
+            setScanningUi(false);
+            Intent intent = new Intent(this, FirmwareActivity.class);
+            intent.putExtra(FirmwareActivity.EXTRA_TARGET, preparedTarget);
+            intent.putExtra(FirmwareActivity.EXTRA_ERASE_FLASH, eraseFlash);
+            startActivityForResult(intent, REQUEST_FIRMWARE);
+        }));
     }
 
     private void showWriteNvsDialog() {

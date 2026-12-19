@@ -35,7 +35,6 @@ import com.google.android.material.snackbar.Snackbar;
 import com.vagell.kv4pht.R;
 import com.vagell.kv4pht.firmware.HardwareConfigCatalog;
 import com.vagell.kv4pht.radio.RadioAudioService;
-import com.vagell.kv4pht.radio.RadioMode;
 import com.vagell.kv4pht.radio.Protocol;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -177,10 +176,11 @@ public class MainActivityTest {
         Field serviceField = MainActivity.class.getDeclaredField("radioAudioService");
         serviceField.setAccessible(true);
         serviceField.set(activity, new RadioAudioService() {
-            @Override public boolean canFlashFirmware() { return true; }
-            @Override public void setScanning(boolean scanning) { }
-            @Override public void endPtt() { }
-            @Override public void setMode(RadioMode mode) { }
+            @Override public String captureFirmwareFlashTarget() { return "original-radio"; }
+            @Override public void prepareFirmwareFlashing(String target,
+                    java.util.function.Consumer<String> onPrepared) {
+                onPrepared.accept(target);
+            }
         });
 
         Method show = MainActivity.class.getDeclaredMethod("startFirmwareActivity");
@@ -201,6 +201,16 @@ public class MainActivityTest {
                 Shadows.shadowOf(activity).getNextStartedActivityForResult();
         assertNotNull(launched);
         assertTrue(launched.intent.getBooleanExtra(FirmwareActivity.EXTRA_ERASE_FLASH, false));
+        assertEquals("original-radio", launched.intent.getStringExtra(FirmwareActivity.EXTRA_TARGET));
+        assertEquals(new android.content.ComponentName(activity, FirmwareActivity.class),
+                launched.intent.getComponent());
+    }
+
+    @Test public void firmwareActivityIsNotExported() throws Exception {
+        MainActivity activity = Robolectric.buildActivity(MainActivity.class).get();
+        android.content.pm.ActivityInfo info = activity.getPackageManager().getActivityInfo(
+                new android.content.ComponentName(activity, FirmwareActivity.class), 0);
+        assertFalse(info.exported);
     }
 
     @Test public void communityHelpDialogOpensDiscordInvite() throws Exception {

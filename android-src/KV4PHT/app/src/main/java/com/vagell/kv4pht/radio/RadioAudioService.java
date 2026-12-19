@@ -108,6 +108,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.ScheduledExecutorService;
@@ -227,6 +228,10 @@ public class RadioAudioService extends Service {
     // === USB / Serial ===
     private UsbManager usbManager;
     private final AtomicReference<RadioTransport> activeTransport = new AtomicReference<>();
+    private RadioTransport pendingFirmwareFlashTransport;
+    private String pendingFirmwareFlashTarget;
+    private RadioTransport preparedFirmwareFlashTransport;
+    private String preparedFirmwareFlashTarget;
     private String pendingUsbPermissionDeviceId;
     private String usbPermissionDeniedDeviceId;
     @Getter
@@ -558,6 +563,10 @@ public class RadioAudioService extends Service {
 
         RadioMode previousMode = this.mode;
         this.mode = mode;
+        if (mode != RadioMode.FLASHING) {
+            preparedFirmwareFlashTransport = null;
+            preparedFirmwareFlashTarget = null;
+        }
         if (previousMode != mode) {
             syncFirmwareAudioStateForMode(mode);
             if (mode == RadioMode.TX) {
@@ -1978,6 +1987,10 @@ public class RadioAudioService extends Service {
     }
 
     private void closePortAndReset() {
+        pendingFirmwareFlashTransport = null;
+        pendingFirmwareFlashTarget = null;
+        preparedFirmwareFlashTransport = null;
+        preparedFirmwareFlashTarget = null;
         waitingForHello = false;
         cancelHelloTimeout();
         abandonAudioFocus();
@@ -3116,10 +3129,60 @@ public class RadioAudioService extends Service {
     }
 
     public boolean canFlashFirmware() {
-        RadioTransport transport = activeTransport.get();
+        return canFlashFirmware(activeTransport.get());
+    }
+
+    private boolean canFlashFirmware(RadioTransport transport) {
         return transport != null
             && transport.isReady()
             && transport.supportsFirmwareFlashing();
+    }
+
+    public String captureFirmwareFlashTarget() {
+        RadioTransport transport = activeTransport.get();
+        if (mode == RadioMode.FLASHING || !canFlashFirmware(transport)) return null;
+        pendingFirmwareFlashTransport = transport;
+        pendingFirmwareFlashTarget = UUID.randomUUID().toString();
+        return pendingFirmwareFlashTarget;
+    }
+
+    public void prepareFirmwareFlashing(String target, Consumer<String> onPrepared) {
+        handler.post(() -> {
+            RadioTransport transport = activeTransport.get();
+            boolean sameToken = target != null && target.equals(pendingFirmwareFlashTarget);
+            RadioTransport expectedTransport = pendingFirmwareFlashTransport;
+            if (sameToken) {
+                pendingFirmwareFlashTransport = null;
+                pendingFirmwareFlashTarget = null;
+            }
+            boolean sameRadio = sameToken && mode != RadioMode.FLASHING
+                    && transport == expectedTransport
+                    && canFlashFirmware(transport);
+            if (!sameRadio) {
+                onPrepared.accept(null);
+                return;
+            }
+            setScanning(false);
+            endPtt();
+            setMode(RadioMode.FLASHING);
+            if (activeTransport.get() != transport || mode != RadioMode.FLASHING) {
+                onPrepared.accept(null);
+                return;
+            }
+            preparedFirmwareFlashTransport = transport;
+            preparedFirmwareFlashTarget = target;
+            onPrepared.accept(target);
+        });
+    }
+
+    public UsbSerialPort getPreparedFirmwareSerialPort(String target) {
+        RadioTransport transport = preparedFirmwareFlashTransport;
+        if (target == null || !target.equals(preparedFirmwareFlashTarget)
+                || transport != activeTransport.get() || mode != RadioMode.FLASHING
+                || !(transport instanceof UsbSerialRadioTransport)) {
+            return null;
+        }
+        return ((UsbSerialRadioTransport) transport).getSerialPort();
     }
 
     public static final class HardwareConfigTarget {
@@ -3178,14 +3241,6 @@ public class RadioAudioService extends Service {
             return NvsStatus.UNKNOWN;
         }
         return nvsStatusByDevice.getOrDefault(transport.getDeviceId(), NvsStatus.UNKNOWN);
-    }
-
-    public UsbSerialPort getSerialPort() {
-        RadioTransport transport = activeTransport.get();
-        if (transport instanceof UsbSerialRadioTransport) {
-            return ((UsbSerialRadioTransport) transport).getSerialPort();
-        }
-        return null;
     }
 
     /**
