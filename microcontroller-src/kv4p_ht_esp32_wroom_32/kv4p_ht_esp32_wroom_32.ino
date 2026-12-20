@@ -409,6 +409,14 @@ void setup() {
   Serial.println("Use `logcat` or a kv4p decoder to view readable logs.");
   Serial.println("More info: https://github.com/VanceVagell/kv4p-ht/blob/main/microcontroller-src/kv4p_ht_esp32_wroom_32/readme.md");
   Serial.println("==============================");
+  if (hwConfigMissingAtBoot) {
+    Serial.println();
+    Serial.println("********** RADIO SETUP REQUIRED **********");
+    Serial.println("ERROR: NVS hardware config is missing or invalid.");
+    Serial.println("RADIO DISABLED. Use Write NVS in the Android app.");
+    Serial.println("******************************************");
+    Serial.println();
+  }
   formatDeviceName(deviceName, sizeof(deviceName), hw.rfModuleType);
   bluetoothStarted = SerialBT.begin(deviceName);
   if (bluetoothStarted) {
