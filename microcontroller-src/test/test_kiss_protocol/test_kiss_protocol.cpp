@@ -39,7 +39,7 @@ static_assert(FEATURE_NVS_MISSING == (1 << 6), "NVS missing feature bit must mat
 static_assert(KV4P_DEVICE_NAME_MAX_LEN == 24, "Device name limit must match Android");
 static_assert(KV4P_DEVICE_NAME_MAX_LEN < 29, "Device name must fit BLE scan response");
 
-void test_failed_sequence_distinguishes_retry_from_new_host_replacement() {
+void test_failed_sequence_accepts_retry_and_reconnection_replacement() {
   HostDesiredState desired = {};
   desired.sequence = 11;
   desired.flags = HOST_STATE_RADIO_CONFIG_VALID | HOST_STATE_TX_ALLOWED;
@@ -48,20 +48,44 @@ void test_failed_sequence_distinguishes_retry_from_new_host_replacement() {
   desired.freq_rx = 144.0f;
   HostDesiredState incoming = desired;
   incoming.flags |= HOST_STATE_RX_AUDIO_OPEN; // Session-local state is not a new configuration.
-  TEST_ASSERT_TRUE(classifyDesiredStateUpdate(incoming, desired, 10, true)
-      == DesiredStateUpdateKind::RETRY_FAILED);
+  TEST_ASSERT_TRUE(shouldAcceptDesiredState(incoming, desired, 10, true, false));
 
   incoming.freq_tx = 146.0f;
   incoming.freq_rx = 146.0f;
-  TEST_ASSERT_TRUE(classifyDesiredStateUpdate(incoming, desired, 10, true)
-      == DesiredStateUpdateKind::REPLACE_FAILED);
-  TEST_ASSERT_TRUE(classifyDesiredStateUpdate(incoming, desired, 11, true)
-      == DesiredStateUpdateKind::IGNORE);
-  TEST_ASSERT_TRUE(classifyDesiredStateUpdate(incoming, desired, 10, false)
-      == DesiredStateUpdateKind::IGNORE);
+  TEST_ASSERT_TRUE(shouldAcceptDesiredState(incoming, desired, 10, true, false));
+  TEST_ASSERT_FALSE(shouldAcceptDesiredState(incoming, desired, 10, false, false));
   incoming.sequence = 12;
-  TEST_ASSERT_TRUE(classifyDesiredStateUpdate(incoming, desired, 10, false)
-      == DesiredStateUpdateKind::NEWER);
+  TEST_ASSERT_TRUE(shouldAcceptDesiredState(incoming, desired, 10, false, true));
+}
+
+void test_reconnected_host_can_replace_after_multiple_failed_sequences() {
+  HostDesiredState desired = {};
+  desired.sequence = 12;
+  desired.flags = HOST_STATE_RADIO_CONFIG_VALID;
+  desired.freq_tx = 147.0f;
+  desired.freq_rx = 147.0f;
+  HostDesiredState incoming = desired;
+  incoming.sequence = 11;
+  incoming.freq_tx = 146.0f;
+  incoming.freq_rx = 146.0f;
+  TEST_ASSERT_TRUE(shouldAcceptDesiredState(incoming, desired, 10, true, false));
+  incoming.sequence = 10;
+  TEST_ASSERT_FALSE(shouldAcceptDesiredState(incoming, desired, 10, true, false));
+}
+
+void test_failed_ax25_restoration_accepts_identical_applied_sequence() {
+  HostDesiredState desired = {};
+  desired.sequence = 10;
+  desired.flags = HOST_STATE_RADIO_CONFIG_VALID;
+  desired.freq_tx = 144.0f;
+  desired.freq_rx = 144.0f;
+  HostDesiredState incoming = desired;
+  incoming.flags |= HOST_STATE_ENABLE_STATUS_REPORTS;
+  TEST_ASSERT_TRUE(shouldAcceptDesiredState(incoming, desired, 10, true, false));
+  TEST_ASSERT_FALSE(shouldAcceptDesiredState(incoming, desired, 10, true, true));
+  incoming.freq_tx = 146.0f;
+  incoming.freq_rx = 146.0f;
+  TEST_ASSERT_FALSE(shouldAcceptDesiredState(incoming, desired, 10, true, false));
 }
 
 struct CapturedCommand {
@@ -666,7 +690,9 @@ void test_parser_ack_is_written_to_input_stream() {
 
 static int runKissProtocolTests() {
   UNITY_BEGIN();
-  RUN_TEST(test_failed_sequence_distinguishes_retry_from_new_host_replacement);
+  RUN_TEST(test_failed_sequence_accepts_retry_and_reconnection_replacement);
+  RUN_TEST(test_reconnected_host_can_replace_after_multiple_failed_sequences);
+  RUN_TEST(test_failed_ax25_restoration_accepts_identical_applied_sequence);
   RUN_TEST(test_data_frame_unescapes_and_dispatches_ax25);
   RUN_TEST(test_txdelay_frame_dispatches_kiss_parameter);
   RUN_TEST(test_persist_and_slottime_frames_dispatch_kiss_parameters);

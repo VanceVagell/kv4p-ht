@@ -496,8 +496,9 @@ void handleRadioResult(const RadioModule::Result &result) {
     case RadioModule::RSSI:
       if (result.ok && latestRssi != result.value) {
         latestRssi = static_cast<uint8_t>(result.value);
+        markDeviceStateDirty();
       }
-      break;
+      return;
     default:
       break;
   }
@@ -547,18 +548,14 @@ void handleCommands(ProtocolSession &session, RcvCommand command, uint8_t *param
         uint16_t oldSessionFlags = session.flags;
         session.flags = incomingState.flags & HOST_STATE_SESSION_FLAG_MASK;
         bool sessionFlagsChanged = oldSessionFlags != session.flags;
-        // HELLO exposes the last applied sequence. A host reconnecting after
-        // failed tuning may reuse the unapplied sequence with new settings.
-        // USB has no disconnect event, so distinguish replacement from retry
-        // by the global payload rather than by the transport session.
-        DesiredStateUpdateKind updateKind = classifyDesiredStateUpdate(
+        // HELLO exposes the last applied sequence. A reconnecting host may
+        // replace a failed request using a sequence the radio has not applied.
+        bool globalStateChanged = shouldAcceptDesiredState(
             incomingState, desiredState, appliedSequence,
             lastDeviceStateError == DEVICE_STATE_ERROR_RADIO_CONFIG_FAILED
-                && radioModuleStatus == RADIO_MODULE_FOUND && !radioGroupPending);
-        bool replaceDesiredState = updateKind == DesiredStateUpdateKind::NEWER
-            || updateKind == DesiredStateUpdateKind::REPLACE_FAILED;
-        bool retryFailedGroup = updateKind == DesiredStateUpdateKind::RETRY_FAILED;
-        if (replaceDesiredState) {
+                && radioModuleStatus == RADIO_MODULE_FOUND && !radioGroupPending,
+            radioConfigApplied);
+        if (globalStateChanged) {
           const bool freeDvModeChanged =
               ((incomingState.flags ^ desiredState.flags) &
                HOST_STATE_FREEDV_2400B) != 0;
@@ -574,13 +571,7 @@ void handleCommands(ProtocolSession &session, RcvCommand command, uint8_t *param
                 : !softSquelchEffect.isSoftOpen();
           }
         }
-        if (retryFailedGroup) {
-          // Android retransmits the same sequence when the reported state
-          // remains out of sync. A failed GROUP may be tried once per packet.
-          radioGroupRequestAllowed = true;
-          lastDeviceStateError = DEVICE_STATE_ERROR_NONE;
-        }
-        if (sessionFlagsChanged || replaceDesiredState || retryFailedGroup) {
+        if (sessionFlagsChanged || globalStateChanged) {
           reconcileDesiredState();
         }
         esp_task_wdt_reset();
