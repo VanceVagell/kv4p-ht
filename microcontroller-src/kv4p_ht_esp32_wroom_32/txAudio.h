@@ -114,6 +114,7 @@ void initI2STx() {
   config.use_apll = true;
   config.auto_clear = false;
   config.signal_type = PDM;
+  config.channel_format = I2S_CHANNEL_FMT_ONLY_RIGHT;
   out.begin(config);
   txUpsample.begin();
   txVoicePreEmphasisEffect.configure();
