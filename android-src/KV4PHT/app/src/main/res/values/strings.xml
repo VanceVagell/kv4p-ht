@@ -256,4 +256,46 @@
     <string name="firmware_flash_failed">Failed to update radio. If it keeps failing, use the web flasher at kv4p.com/firmware.html.</string>
     <string name="successfully_updated_firmware_and_nvs">Successfully updated firmware and radio configuration</string>
     <string name="flash_firmware_and_nvs_menu_message">This will replace the firmware and configuration on your kv4p HT. You\'ll choose your PCB version and band next.</string>
+    <!-- Radio pairing (Bluetooth bonding with a passkey) -->
+    <string name="radio_pairing">Radio pairing</string>
+    <string name="pairing_status_no_radio">Connect to a radio over Bluetooth to pair with it.</string>
+    <string name="pairing_status_unsupported">This radio\'s firmware doesn\'t support pairing. Update it by USB to use pairing.</string>
+    <string name="pairing_status_usb">Connected by USB, so you can change these settings. %1$s</string>
+    <string name="pairing_status_paired">\uD83D\uDD12 This phone is paired with the radio. %1$s</string>
+    <string name="pairing_status_not_paired_short">This phone isn\'t paired with the radio.</string>
+    <string name="pairing_status_not_paired">This phone isn\'t paired with the radio. %1$s</string>
+    <plurals name="pairing_phone_count">
+        <item quantity="one">%d phone is paired with it.</item>
+        <item quantity="other">%d phones are paired with it.</item>
+    </plurals>
+    <string name="pairing_button">Pair this phone</string>
+    <string name="require_pairing">Require pairing over Bluetooth</string>
+    <string name="require_pairing_help">When on, the radio ignores Bluetooth connections from phones that aren\'t paired, including other KISS apps until you pair them in the phone\'s Bluetooth settings. Bluetooth Classic connections are refused. USB always works.</string>
+    <string name="pair_another_button">Let another phone pair</string>
+    <string name="pair_another_done">The radio is accepting a new phone for 2 minutes. On the other phone, pair using the code the radio\'s light blinks.</string>
+    <string name="forget_phones_button">Forget all paired phones</string>
+    <string name="forget_phones_confirm">The radio will forget every paired phone, including this one. To pair again, turn the radio off and on and pair within 2 minutes. Also remove the radio from this phone\'s Bluetooth settings.</string>
+    <string name="forget_phones_action">Forget</string>
+    <string name="pairing_title">Pair with this radio</string>
+    <string name="pairing_required_title">This radio requires pairing</string>
+    <string name="pairing_instructions">1. Turn the radio off and on (or, if it has a button, hold it for 5 seconds with no phone connected). For the next 2 minutes it accepts a new phone.\n\n2. Watch the blue light on the radio\'s ESP32 board. It blinks a 6-digit code, one digit at a time: count the blinks for each digit (10 blinks means 0). There\'s a short pause between digits and a long pause before the code repeats.\n\n3. Tap Pair, then type the 6 digits when your phone asks for the Bluetooth pairing code.</string>
+    <string name="pairing_action">Pair</string>
+    <string name="pairing_not_now">Not now</string>
+    <string name="pairing_done">Paired. This phone can now control the radio and update its firmware.</string>
+    <string name="pairing_failed">Pairing didn\'t work. Check that the radio was turned on less than 2 minutes ago and that you typed the code its light blinks. After 3 wrong codes, turn the radio off and on for a new one.</string>
+    <string name="pairing_unavailable">Pairing needs a Bluetooth LE connection to a radio with current firmware.</string>
+    <string name="firmware_ota_button">Update firmware over Bluetooth</string>
+    <string name="firmware_ota_title">Update radio firmware</string>
+    <string name="firmware_ota_confirm">Send the firmware in this app to the radio over Bluetooth? It takes a minute or two. The radio keeps working until it restarts at the end, and goes back to its old firmware if the new one fails to start.</string>
+    <string name="firmware_ota_start">Update</string>
+    <string name="firmware_ota_sending">Sending firmware: %1$d%%</string>
+    <string name="firmware_ota_done">The radio accepted the new firmware and is restarting. It will reconnect in a few seconds.</string>
+    <string name="firmware_ota_unsupported">The radio\'s firmware doesn\'t support updates over Bluetooth. Update it by USB once.</string>
+    <string name="firmware_ota_not_authorized">Firmware can only be sent from a paired phone. Pair this phone with the radio first.</string>
+    <string name="firmware_ota_busy">The radio is transmitting or another phone is updating it. Try again in a moment.</string>
+    <string name="firmware_ota_too_large">This firmware is too big for the radio.</string>
+    <string name="firmware_ota_verify_failed">The radio rejected the firmware image. Nothing was changed.</string>
+    <string name="firmware_ota_flash_error">The radio couldn\'t write the firmware. Nothing was changed.</string>
+    <string name="firmware_ota_timeout">The radio stopped answering during the update. Nothing was changed; try again.</string>
+    <string name="firmware_ota_disconnected">The connection dropped during the update. Nothing was changed; reconnect and try again.</string>
 </resources>

@@ -33,6 +33,12 @@ final class BleKissRadioTransport implements RadioTransport {
     private static final UUID TX_CHAR_UUID = UUID.fromString("00000002-ba2a-46c9-ae49-01b0961f68bb");
     private static final UUID RX_CHAR_UUID = UUID.fromString("00000003-ba2a-46c9-ae49-01b0961f68bb");
     private static final UUID CCCD_UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb");
+    /**
+     * kv4p extension, readable only over a bonded link with passkey protection. Reading it
+     * makes Android pair with the radio (showing its passkey prompt) or, for a phone that
+     * is already paired, encrypt the link with the existing bond.
+     */
+    private static final UUID SECURE_CHAR_UUID = UUID.fromString("00000004-ba2a-46c9-ae49-01b0961f68bb");
     private static final int REQUESTED_MTU = 517;
     private static final int MIN_BATCHED_AUDIO_PAYLOAD = 300;
     private static final int WRITE_RETRY_DELAY_MS = 8;
@@ -53,6 +59,10 @@ final class BleKissRadioTransport implements RadioTransport {
     private boolean useWriteNoResponse = false;
     private volatile int attPayloadSize = 20;
     private int writeStartFailures = 0;
+    private BluetoothGattCharacteristic secureCharacteristic;
+    private boolean secureReadPending = false;
+    private boolean secureReadInFlight = false;
+    private java.util.function.Consumer<Boolean> secureReadDone;
 
     /**
      * Test-only constructor retained for the MTU batching test. Production code must use the
@@ -111,6 +121,8 @@ final class BleKissRadioTransport implements RadioTransport {
         pendingWrites.clear();
         pendingNotifications.clear();
         txCharacteristic = null;
+        secureCharacteristic = null;
+        finishSecureRead(false);
         if (gatt != null) {
             try {
                 gatt.disconnect();
@@ -129,6 +141,45 @@ final class BleKissRadioTransport implements RadioTransport {
     @Override
     public boolean isReady() {
         return ready && gatt != null && txCharacteristic != null;
+    }
+
+    @Override
+    public boolean supportsPairing() {
+        return secureCharacteristic != null;
+    }
+
+    @Override
+    @SuppressLint("MissingPermission")
+    public boolean isPairedWithPhone() {
+        try {
+            return device != null && device.getBondState() == BluetoothDevice.BOND_BONDED;
+        } catch (SecurityException e) {
+            return false;
+        }
+    }
+
+    @Override
+    public void requestSecureLink(java.util.function.Consumer<Boolean> done) {
+        handler.post(() -> {
+            if (gatt == null || secureCharacteristic == null) {
+                done.accept(false);
+                return;
+            }
+            finishSecureRead(false);  // supersedes an earlier request
+            secureReadDone = done;
+            secureReadPending = true;
+            scheduleDrain(0);
+        });
+    }
+
+    private void finishSecureRead(boolean ok) {
+        secureReadPending = false;
+        secureReadInFlight = false;
+        java.util.function.Consumer<Boolean> done = secureReadDone;
+        secureReadDone = null;
+        if (done != null) {
+            done.accept(ok);
+        }
     }
 
     boolean supportsBatchedTxAudio() {
@@ -224,6 +275,17 @@ final class BleKissRadioTransport implements RadioTransport {
         public void onCharacteristicWrite(BluetoothGatt gatt, BluetoothGattCharacteristic characteristic, int status) {
             handler.post(() -> handleCharacteristicWrite(gatt, status));
         }
+
+        @Override
+        public void onCharacteristicRead(BluetoothGatt gatt, BluetoothGattCharacteristic characteristic, int status) {
+            handler.post(() -> handleCharacteristicRead(gatt, characteristic.getUuid(), status));
+        }
+
+        @Override
+        public void onCharacteristicRead(BluetoothGatt gatt, BluetoothGattCharacteristic characteristic,
+                byte[] value, int status) {
+            handler.post(() -> handleCharacteristicRead(gatt, characteristic.getUuid(), status));
+        }
     };
 
     @SuppressWarnings("java:S3398")
@@ -274,6 +336,7 @@ final class BleKissRadioTransport implements RadioTransport {
                 listener.onError(new IllegalStateException("BLE KISS characteristics not found"));
                 return;
             }
+            secureCharacteristic = service.getCharacteristic(SECURE_CHAR_UUID);
             useWriteNoResponse = (txCharacteristic.getProperties()
                 & BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE) != 0;
             Log.i(TAG, "BLE KISS TX write mode=" + (useWriteNoResponse ? "no-response" : "with-response"));
@@ -345,6 +408,16 @@ final class BleKissRadioTransport implements RadioTransport {
         scheduleDrain(0);
     }
 
+    @SuppressWarnings("java:S3398")
+    private void handleCharacteristicRead(BluetoothGatt callbackGatt, UUID uuid, int status) {
+        if (callbackGatt != gatt || !SECURE_CHAR_UUID.equals(uuid)) {
+            return;
+        }
+        Log.i(TAG, "BLE pairing check status=" + status);
+        finishSecureRead(status == BluetoothGatt.GATT_SUCCESS);
+        scheduleDrain(0);
+    }
+
     @SuppressLint("MissingPermission")
     private void subscribeToRx(BluetoothGatt gatt, BluetoothGattCharacteristic rxCharacteristic) {
         if (!gatt.setCharacteristicNotification(rxCharacteristic, true)) {
@@ -388,7 +461,11 @@ final class BleKissRadioTransport implements RadioTransport {
 
     @SuppressLint("MissingPermission")
     private void drainWritesOnHandler() {
-        if (!isReady() || writeInFlight) {
+        if (!isReady() || writeInFlight || secureReadInFlight) {
+            return;
+        }
+        if (secureReadPending) {
+            startSecureRead();
             return;
         }
         byte[] next = pendingWrites.poll();
@@ -427,6 +504,25 @@ final class BleKissRadioTransport implements RadioTransport {
         writeStartFailures = 0;
         if (useWriteNoResponse) {
             scheduleDrain(0);
+        }
+    }
+
+    // GATT allows one operation at a time, so the pairing read waits its turn with the writes.
+    // While Android pairs (the user typing the passkey), writes queue up behind it.
+    @SuppressLint("MissingPermission")
+    private void startSecureRead() {
+        boolean started;
+        try {
+            started = gatt.readCharacteristic(secureCharacteristic);
+        } catch (SecurityException error) {
+            finishSecureRead(false);
+            return;
+        }
+        if (started) {
+            secureReadPending = false;
+            secureReadInFlight = true;
+        } else {
+            scheduleDrain(WRITE_RETRY_DELAY_MS);
         }
     }
 

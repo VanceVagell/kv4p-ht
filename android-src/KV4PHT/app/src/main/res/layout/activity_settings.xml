@@ -540,6 +540,79 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:fontFamily="@font/jost"
+                    android:text="@string/radio_pairing"
+                    android:textColor="@color/primary_deselected"
+                    android:textSize="16dp"
+                    android:layout_marginTop="24dp"/>
+
+                <TextView
+                    android:id="@+id/pairingStatusText"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="@font/jost"
+                    android:text="@string/pairing_status_no_radio"
+                    android:textColor="@color/primary"
+                    android:textSize="16dp"
+                    android:layout_marginTop="8dp"/>
+
+                <Button
+                    android:id="@+id/pairButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="@string/pairing_button"
+                    android:visibility="gone"/>
+
+                <Switch
+                    android:id="@+id/requirePairingSwitch"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/require_pairing"
+                    android:textSize="18dp"
+                    android:textColor="@color/primary"
+                    android:layout_marginTop="8dp"
+                    android:trackTintMode="add"
+                    android:visibility="gone"/>
+
+                <TextView
+                    android:id="@+id/requirePairingHelpText"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="@font/jost"
+                    android:text="@string/require_pairing_help"
+                    android:textColor="@color/primary_deselected"
+                    android:textSize="14dp"
+                    android:layout_marginTop="4dp"
+                    android:visibility="gone"/>
+
+                <Button
+                    android:id="@+id/pairAnotherButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="@string/pair_another_button"
+                    android:visibility="gone"/>
+
+                <Button
+                    android:id="@+id/forgetPhonesButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="@string/forget_phones_button"
+                    android:visibility="gone"/>
+
+                <Button
+                    android:id="@+id/firmwareOtaButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="@string/firmware_ota_button"
+                    android:visibility="gone"/>
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="@font/jost"
                     android:text="@string/advanced"
                     android:textColor="@color/primary_deselected"
                     android:textSize="16dp"

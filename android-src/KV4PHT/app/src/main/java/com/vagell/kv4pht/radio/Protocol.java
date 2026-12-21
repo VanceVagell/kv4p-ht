@@ -32,6 +32,10 @@ public final class Protocol {
     static final int HELLO_MAX_NAME_LEN = 24;
     static final int FEATURE_HAS_NVS_STATUS = 1 << 5;
     static final int FEATURE_NVS_MISSING = 1 << 6;
+    /** The firmware supports Bluetooth pairing (COMMAND_HOST_SECURITY) and firmware updates (COMMAND_HOST_OTA). */
+    static final int FEATURE_HAS_BLE_PAIRING = 1 << 4;
+    /** DeviceState.lastError in a redacted HELLO from a radio that only accepts paired phones. */
+    static final int DEVICE_STATE_ERROR_PAIRING_REQUIRED = 3;
 
     // KV4P KISS transport. Standard KISS DATA frames carry AX.25 packets.
     // kv4p-specific commands are carried in KISS SETHARDWARE vendor frames:
@@ -67,7 +71,9 @@ public final class Protocol {
         COMMAND_HOST_TX_AUDIO(0x0C), // [COMMAND_HOST_TX_AUDIO(byte[])]
         COMMAND_HOST_DESIRED_STATE(0x0D),
         COMMAND_HOST_TX_DIGITAL(0x0E),
-        COMMAND_HOST_TX_AX25(0x0F); // [float freqTx, uint8 bw, uint8 ctcssTx, AX.25 bytes]
+        COMMAND_HOST_TX_AX25(0x0F), // [float freqTx, uint8 bw, uint8 ctcssTx, AX.25 bytes]
+        COMMAND_HOST_SECURITY(0x10), // [op, ...] pairing settings (see RadioSecurity)
+        COMMAND_HOST_OTA(0x11); // [op, ...] firmware update (see FirmwareOtaController)
         private final int value;
         SndCommand(int value) {
             this.value = value;
@@ -86,7 +92,9 @@ public final class Protocol {
         COMMAND_RX_AUDIO(0x0C),         // [COMMAND_RX_AUDIO(int8_t[])]
         COMMAND_WINDOW_UPDATE(0x09),    // [COMMAND_WINDOW_UPDATE()]
         COMMAND_DEVICE_STATE(0x0B),
-        COMMAND_RX_DIGITAL(0x0E);
+        COMMAND_RX_DIGITAL(0x0E),
+        COMMAND_SECURITY(0x10),         // [op, status, flags, bondCount]
+        COMMAND_OTA(0x11);              // [op, status, ...] firmware update replies
         private static final RcvCommand[] VALUES = values();
         private final int value;
         RcvCommand(int value) {
@@ -292,6 +300,7 @@ public final class Protocol {
         private final boolean hasFreeDv2400b;
         private final boolean hasNvsStatus;
         private final boolean nvsMissing;
+        private final boolean hasBlePairing;
         public static Optional<FirmwareVersion> from(final ByteBuffer buffer, int offset, Integer len) {
             return Optional.ofNullable(buffer)
                 .filter(b -> len != null && len == BYTE_LEN && offset >= 0 && b.limit() >= offset + len)
@@ -310,6 +319,7 @@ public final class Protocol {
                         .hasFreeDv2400b((features & 0x08) != 0)
                         .hasNvsStatus((features & FEATURE_HAS_NVS_STATUS) != 0)
                         .nvsMissing((features & FEATURE_NVS_MISSING) != 0)
+                        .hasBlePairing((features & FEATURE_HAS_BLE_PAIRING) != 0)
                         .build();
                 });
         }
@@ -440,6 +450,21 @@ public final class Protocol {
                 System.arraycopy(ax25Bytes, 0, payload, 6, ax25Len);
             }
             sendKv4pVendorFrame(SndCommand.COMMAND_HOST_TX_AX25, payload, payload.length);
+        }
+
+        /** Sends one pairing-settings message (see RadioSecurity). */
+        public void sendSecurity(byte[] payload) {
+            sendKv4pVendorFrame(SndCommand.COMMAND_HOST_SECURITY, payload, payload.length);
+        }
+
+        /** Sends one firmware-update message; waits briefly for flow-control credit. */
+        public void sendOta(byte[] payload) {
+            byte[] frame;
+            synchronized (this) {
+                int frameSize = encodeKv4pVendorFrame(SndCommand.COMMAND_HOST_OTA.getValue(), payload, payload.length);
+                frame = Arrays.copyOf(kissEncodeBuffer, frameSize);
+            }
+            writeEncodedFrame(frame, FLOW_CONTROL_WAIT_MS);
         }
 
         /** Sets KISS TXDELAY in standard 10 ms units. */

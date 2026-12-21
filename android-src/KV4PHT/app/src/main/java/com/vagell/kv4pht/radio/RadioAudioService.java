@@ -352,6 +352,14 @@ public class RadioAudioService extends Service {
         default void unknownLocation() {}
         default void forcedPttStart() {}
         default void forcedPttEnd() {}
+        /** The radio only accepts paired phones, and this phone isn't paired with it. */
+        default void pairingRequired() {}
+        /** The user asked (in Settings) to pair; show the instructions. */
+        default void pairingOffered() {}
+        default void pairingFinished(boolean paired) {}
+        default void radioSecurityChanged(RadioSecurity.Status status) {}
+        default void firmwareOtaProgress(int percent) {}
+        default void firmwareOtaFinished(boolean ok, String message) {}
         default void beaconNowRequested() {}
         default void setRadioType(RadioModuleType ratioType) {}
         default void showNotification(String notificationChannelId, int notificationTypeId, String title, String message, String tapIntentName) {}
@@ -1976,6 +1984,12 @@ public class RadioAudioService extends Service {
     }
 
     private void closePortAndReset() {
+        if (firmwareOta != null) {
+            firmwareOta.onDisconnected();
+        }
+        radioSupportsPairing = false;
+        radioSecurity = null;
+        callbacks.radioSecurityChanged(null);
         waitingForHello = false;
         cancelHelloTimeout();
         abandonAudioFocus();
@@ -2695,6 +2709,25 @@ public class RadioAudioService extends Service {
             return;
         }
 
+        radioSupportsPairing = version.isHasBlePairing();
+        if (helloPayload.getDeviceState() != null
+                && helloPayload.getDeviceState().getLastError() == Protocol.DEVICE_STATE_ERROR_PAIRING_REQUIRED) {
+            // The radio refuses unpaired phones and told us nothing else. Once this phone
+            // pairs, it sends a full HELLO and setup continues from there.
+            Log.i(TAG, handshakeLog(handshakeId, "radio requires pairing"));
+            getHostToEsp32().setFlowControlWindow(version.getWindowSize());
+            RadioTransport transport = activeTransport.get();
+            if (transport != null && transport.supportsPairing() && transport.isPairedWithPhone()) {
+                // Paired before: encrypting with the bond is enough (the radio then sends HELLO again).
+                transport.requestSecureLink(ok -> {
+                    if (!ok) callbacks.pairingRequired();
+                });
+            } else {
+                callbacks.pairingRequired();
+            }
+            return;
+        }
+
         handleHello(helloPayload);
         if (Protocol.RadioStatus.RADIO_STATUS_NOT_FOUND.equals(version.getRadioModuleStatus())) {
             Log.w(TAG, handshakeLog(handshakeId, "radio module not found"));
@@ -2713,6 +2746,163 @@ public class RadioAudioService extends Service {
         setScanning(false);
         radioConnected();
         updateNvsStatus(version);
+        onConnectedForPairing();
+    }
+
+    // === Pairing (see RadioSecurity) ===
+
+    private boolean radioSupportsPairing = false;
+    private volatile RadioSecurity.Status radioSecurity;
+
+    /** What the radio last said about pairing, or null if it doesn't support it or isn't connected. */
+    public RadioSecurity.Status getRadioSecurity() {
+        return radioSecurity;
+    }
+
+    /** Whether the connected radio and link can pair (BLE to firmware with pairing support). */
+    public boolean canPairWithRadio() {
+        RadioTransport transport = activeTransport.get();
+        return radioSupportsPairing && transport != null && transport.supportsPairing();
+    }
+
+    private void onConnectedForPairing() {
+        if (!radioSupportsPairing) {
+            return;
+        }
+        RadioTransport transport = activeTransport.get();
+        if (transport != null && transport.supportsPairing() && transport.isPairedWithPhone()) {
+            // Already paired: encrypt this link with the bond (no prompt), so it's trusted.
+            transport.requestSecureLink(ok -> sendSecurity(RadioSecurity.get()));
+        } else {
+            sendSecurity(RadioSecurity.get());
+        }
+    }
+
+    /**
+     * Pairs this phone with the radio. The radio must be accepting pairings (just
+     * powered on, or opened from a paired phone); the phone shows its own prompt
+     * for the passkey that the radio's LEDs blink.
+     */
+    public void pairWithRadio() {
+        RadioTransport transport = activeTransport.get();
+        if (transport == null || !transport.supportsPairing()) {
+            callbacks.pairingFinished(false);
+            return;
+        }
+        transport.requestSecureLink(ok -> handler.post(() -> {
+            callbacks.pairingFinished(ok);
+            if (ok) {
+                sendSecurity(RadioSecurity.get());
+            }
+        }));
+    }
+
+    /** Shows the pairing instructions on the main screen (see callbacks.pairingOffered). */
+    public void offerPairing() {
+        callbacks.pairingOffered();
+    }
+
+    public void setRequirePairing(boolean require) {
+        sendSecurity(RadioSecurity.setRequire(require));
+    }
+
+    /** Makes the radio forget every paired phone, this one included. */
+    public void forgetAllPairedPhones() {
+        sendSecurity(RadioSecurity.forgetAll());
+    }
+
+    /** Lets another phone pair for 2 minutes; the radio's LEDs blink a new passkey. */
+    public void openPairingWindow() {
+        sendSecurity(RadioSecurity.openWindow());
+    }
+
+    private void sendSecurity(byte[] payload) {
+        Protocol.Sender sender = hostToEsp32;
+        if (sender != null && radioSupportsPairing) {
+            sender.sendSecurity(payload);
+        }
+    }
+
+    private void handleSecurityReply(RadioSecurity.Reply reply) {
+        if (reply == null) {
+            return;
+        }
+        if (reply.getStatus() != RadioSecurity.STATUS_OK) {
+            Log.w(TAG, "Radio security op " + reply.getOp() + " failed: status " + reply.getStatus());
+        }
+        radioSecurity = reply.getState();
+        callbacks.radioSecurityChanged(reply.getState());
+    }
+
+    // === Firmware updates over the link (see FirmwareOtaController) ===
+
+    private FirmwareOtaController firmwareOta;
+
+    private synchronized FirmwareOtaController firmwareOta() {
+        if (firmwareOta == null) {
+            firmwareOta = new FirmwareOtaController(new FirmwareOtaController.Host() {
+                @Override public Protocol.Sender sender() { return hostToEsp32; }
+                @Override public void postDelayed(Runnable task, long delayMs) { handler.postDelayed(task, delayMs); }
+                @Override public void cancel(Runnable task) { handler.removeCallbacks(task); }
+                @Override public void onProgress(int percent) { callbacks.firmwareOtaProgress(percent); }
+                @Override public void onFinished() {
+                    callbacks.firmwareOtaFinished(true, getString(R.string.firmware_ota_done));
+                }
+                @Override public void onFailed(FirmwareOtaController.Problem problem) {
+                    callbacks.firmwareOtaFinished(false, getString(firmwareOtaMessage(problem)));
+                }
+            });
+        }
+        return firmwareOta;
+    }
+
+    private static int firmwareOtaMessage(FirmwareOtaController.Problem problem) {
+        switch (problem) {
+            case UNSUPPORTED: return R.string.firmware_ota_unsupported;
+            case NOT_AUTHORIZED: return R.string.firmware_ota_not_authorized;
+            case BUSY: return R.string.firmware_ota_busy;
+            case TOO_LARGE: return R.string.firmware_ota_too_large;
+            case FLASH_ERROR: return R.string.firmware_ota_flash_error;
+            case TIMEOUT: return R.string.firmware_ota_timeout;
+            case DISCONNECTED: return R.string.firmware_ota_disconnected;
+            case VERIFY_FAILED:
+            default: return R.string.firmware_ota_verify_failed;
+        }
+    }
+
+    /** Whether the connected radio can be updated over Bluetooth from this phone right now. */
+    public boolean canUpdateFirmwareOverLink() {
+        RadioSecurity.Status status = radioSecurity;
+        return radioSupportsPairing && status != null && status.isTrusted();
+    }
+
+    /** Sends the firmware bundled with this app to the connected radio over the link. */
+    public void startFirmwareUpdateOverLink() {
+        handler.post(() -> {
+            if (!canUpdateFirmwareOverLink()) {
+                callbacks.firmwareOtaFinished(false, getString(R.string.firmware_ota_not_authorized));
+                return;
+            }
+            byte[] image;
+            try {
+                image = FirmwareUtils.bundledAppImage(getApplicationContext());
+            } catch (RuntimeException e) {
+                callbacks.firmwareOtaFinished(false, getString(R.string.firmware_ota_verify_failed));
+                return;
+            }
+            firmwareOta().start(image);
+        });
+    }
+
+    public void cancelFirmwareUpdate() {
+        handler.post(() -> {
+            if (firmwareOta != null) firmwareOta.abort();
+        });
+    }
+
+    public boolean isFirmwareUpdating() {
+        FirmwareOtaController c = firmwareOta;
+        return c != null && c.isActive();
     }
 
     private String handshakeLog(int handshakeId, String message) {
@@ -3171,6 +3361,14 @@ public class RadioAudioService extends Service {
 
             case COMMAND_HELLO:
                 handleHelloReceived(Protocol.Hello.from(param, offset, len));
+                break;
+
+            case COMMAND_SECURITY:
+                handleSecurityReply(RadioSecurity.Reply.parse(param, offset, len));
+                break;
+
+            case COMMAND_OTA:
+                firmwareOta().onReply(param, offset, len);
                 break;
 
             case COMMAND_RX_AUDIO:

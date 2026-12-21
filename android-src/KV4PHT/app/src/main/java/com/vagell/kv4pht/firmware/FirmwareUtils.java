@@ -184,6 +184,11 @@ public final class FirmwareUtils {
         };
     }
 
+    /** The app image bundled with this build, as sent by a Bluetooth update. */
+    public static byte[] bundledAppImage(Context ctx) {
+        return readResource(ctx, ESP32_APP);
+    }
+
     private static byte[] readResource(Context ctx, int resourceId) {
         Log.d(TAG, "Reading resource ID: " + resourceId);
         try (InputStream inputStream = ctx.getResources().openRawResource(resourceId);

@@ -111,6 +111,7 @@ public class SettingsActivity extends AppCompatActivity {
             radioAudioService = ((RadioAudioService.RadioBinder) service).getService();
             radioAudioServiceBound = true;
             Log.d(TAG, "RadioAudioService bound for live updates");
+            updatePairingSection();
         }
 
         @Override
@@ -550,6 +551,97 @@ public class SettingsActivity extends AppCompatActivity {
         attachSwitch(R.id.digipeatPacketsSwitch, this::setDigipeatPackets);
         attachSwitch(R.id.aprsIgateSwitch, this::setAprsIgate);
         attachSwitch(R.id.aprsIsDisplaySwitch, this::setAprsIsDisplay);
+        attachPairingSection();
+    }
+
+    // === Radio pairing (see RadioSecurity) ===
+
+    private boolean updatingPairingSection = false;
+
+    private void attachPairingSection() {
+        findViewById(R.id.pairButton).setOnClickListener(v -> {
+            if (radioAudioService != null) {
+                radioAudioService.offerPairing();
+                finish();  // the instructions and the phone's prompt show on the main screen
+            }
+        });
+        this.<Switch>findViewById(R.id.requirePairingSwitch).setOnCheckedChangeListener((b, checked) -> {
+            if (updatingPairingSection || radioAudioService == null) return;
+            radioAudioService.setRequirePairing(checked);
+            refreshPairingSectionSoon();
+        });
+        findViewById(R.id.pairAnotherButton).setOnClickListener(v -> {
+            if (radioAudioService == null) return;
+            radioAudioService.openPairingWindow();
+            new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.radio_pairing)
+                .setMessage(R.string.pair_another_done)
+                .setPositiveButton(android.R.string.ok, null)
+                .show();
+        });
+        findViewById(R.id.forgetPhonesButton).setOnClickListener(v -> new MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.forget_phones_button)
+            .setMessage(R.string.forget_phones_confirm)
+            .setPositiveButton(R.string.forget_phones_action, (d, w) -> {
+                if (radioAudioService != null) radioAudioService.forgetAllPairedPhones();
+                refreshPairingSectionSoon();
+            })
+            .setNegativeButton(android.R.string.cancel, null)
+            .show());
+        findViewById(R.id.firmwareOtaButton).setOnClickListener(v -> new MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.firmware_ota_title)
+            .setMessage(R.string.firmware_ota_confirm)
+            .setPositiveButton(R.string.firmware_ota_start, (d, w) -> {
+                if (radioAudioService != null) {
+                    radioAudioService.startFirmwareUpdateOverLink();
+                    finish();  // progress shows on the main screen
+                }
+            })
+            .setNegativeButton(android.R.string.cancel, null)
+            .show());
+        updatePairingSection();
+    }
+
+    // The radio answers asynchronously; refresh once it has had time to.
+    private void refreshPairingSectionSoon() {
+        findViewById(R.id.pairingStatusText).postDelayed(this::updatePairingSection, 1500);
+    }
+
+    private void updatePairingSection() {
+        TextView status = findViewById(R.id.pairingStatusText);
+        if (status == null) return;
+        RadioAudioService service = radioAudioService;
+        boolean connected = service != null && service.isRadioConnected();
+        com.vagell.kv4pht.radio.RadioSecurity.Status security = connected ? service.getRadioSecurity() : null;
+        boolean canPair = connected && service.canPairWithRadio();
+        boolean trusted = security != null && security.isTrusted();
+        if (!connected) {
+            status.setText(R.string.pairing_status_no_radio);
+        } else if (security == null) {
+            status.setText(canPair ? R.string.pairing_status_not_paired_short : R.string.pairing_status_unsupported);
+        } else {
+            String phones = getResources().getQuantityString(R.plurals.pairing_phone_count,
+                security.getPairedPhones(), security.getPairedPhones());
+            int text = trusted
+                ? (canPair ? R.string.pairing_status_paired : R.string.pairing_status_usb)
+                : R.string.pairing_status_not_paired;
+            status.setText(getString(text, phones));
+        }
+        setVisible(R.id.pairButton, canPair && !trusted);
+        setVisible(R.id.requirePairingSwitch, trusted);
+        setVisible(R.id.requirePairingHelpText, trusted);
+        setVisible(R.id.pairAnotherButton, trusted);
+        setVisible(R.id.forgetPhonesButton, trusted && security.getPairedPhones() > 0);
+        setVisible(R.id.firmwareOtaButton, connected && service.canUpdateFirmwareOverLink());
+        if (security != null) {
+            updatingPairingSection = true;
+            this.<Switch>findViewById(R.id.requirePairingSwitch).setChecked(security.isRequirePairing());
+            updatingPairingSection = false;
+        }
+    }
+
+    private void setVisible(int id, boolean visible) {
+        findViewById(id).setVisibility(visible ? View.VISIBLE : View.GONE);
     }
 
     private void saveAppSettingAsync(String key, String value) {
