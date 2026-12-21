@@ -72,7 +72,7 @@ public:
     filterDirty_ = false;
     groupDirty_ = false;
     rssiPending_ = false;
-    retryAt_ = millis();
+    retryPending_ = false;
     command_ = NONE;
     resultReady_ = false;
     lineLength_ = 0;
@@ -149,7 +149,11 @@ public:
         callback_(result);
       }
     }
-    if (!started_ || busy() || (int32_t)(now_ - retryAt_) < 0) return;
+    if (!started_ || busy()) return;
+    if (retryPending_) {
+      if ((int32_t)(now_ - retryAt_) < 0) return;
+      retryPending_ = false;
+    }
     if (!initComplete_) {
       if (handshakeAttempts_ < maxHandshakeAttempts_) {
         if (start(HANDSHAKE, "AT+DMOCONNECT\r\n")) handshakeAttempts_++;
@@ -225,6 +229,7 @@ private:
         initComplete_ = true;
       } else {
         retryAt_ = now_ + 250;
+        retryPending_ = true;
       }
     } else if (command_ == VOLUME) {
       volumeDirty_ = desiredVolume_ != sentVolume_;
@@ -275,6 +280,7 @@ private:
   uint32_t deadline_ = 0;
   uint32_t now_ = 0;
   uint32_t retryAt_ = 0;
+  bool retryPending_ = false;
   uint8_t desiredVolume_ = 1;
   uint8_t sentVolume_ = 1;
   uint8_t handshakeAttempts_ = 0;

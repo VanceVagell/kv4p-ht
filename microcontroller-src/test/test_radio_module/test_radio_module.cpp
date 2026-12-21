@@ -19,6 +19,7 @@ public:
   std::string sent;
   std::string received;
   bool answerHandshake = true;
+  bool answerSecondHandshake = false;
   bool answerAll = false;
   bool rejectFirstGroup = false;
   bool rejectFilters = false;
@@ -39,7 +40,9 @@ public:
     sent += command;
     if (command == "AT+DMOCONNECT\r\n") {
       handshakeCount++;
-      if (answerAll || answerHandshake) received += "+DMOCONNECT: 0\r\n";
+      if (answerAll || answerHandshake ||
+          (answerSecondHandshake && handshakeCount == 2))
+        received += "+DMOCONNECT: 0\r\n";
       answerHandshake = false;
     } else if (answerAll && command.find("AT+DMOSETVOLUME=") == 0) {
       received += "+DMOSETVOLUME: 0\r\n";
@@ -161,6 +164,39 @@ void test_rejection_stops_until_another_request() {
   TEST_ASSERT_EQUAL_STRING(sentAfterRejection.c_str(), port.sent.c_str());
 }
 
+void test_commands_continue_past_half_millis_wrap() {
+  FakeRadioPort port;
+  RadioModule radio(port, onResult);
+  TEST_ASSERT_TRUE(radio.begin(RF_SA818_VHF));
+  results.clear();
+
+  clockMs = 0x80000000u;
+  TEST_ASSERT_TRUE(radio.group(1, 144.0f, 144.0f, 0));
+  radio.loop();
+  TEST_ASSERT_TRUE(radio.busy());
+  port.received = "+DMOSETGROUP:0\r\n";
+  radio.loop();
+  TEST_ASSERT_EQUAL_UINT32(1, results.size());
+  TEST_ASSERT_TRUE(results[0].ok);
+
+  clockMs = 0;
+  radio.rssi();
+  radio.loop();
+  TEST_ASSERT_TRUE(radio.busy());
+}
+
+void test_handshake_backoff_crosses_millis_wrap() {
+  clockMs = 0xFFFFFF00u;
+  uint32_t start = clockMs;
+  FakeRadioPort port;
+  port.answerHandshake = false;
+  port.answerSecondHandshake = true;
+  RadioModule radio(port, onResult);
+  TEST_ASSERT_TRUE(radio.begin(RF_SA818_VHF));
+  TEST_ASSERT_EQUAL(2, port.handshakeCount);
+  TEST_ASSERT_GREATER_OR_EQUAL_UINT32(1250, clockMs - start);
+}
+
 void test_rssi_and_invalid_frequency() {
   FakeRadioPort port;
   RadioModule radio(port, onResult);
@@ -189,6 +225,8 @@ int main(int, char **) {
   RUN_TEST(test_group_is_queued_until_acknowledged);
   RUN_TEST(test_timeout_reports_failure_and_accepts_retry);
   RUN_TEST(test_rejection_stops_until_another_request);
+  RUN_TEST(test_commands_continue_past_half_millis_wrap);
+  RUN_TEST(test_handshake_backoff_crosses_millis_wrap);
   RUN_TEST(test_rssi_and_invalid_frequency);
   return UNITY_END();
 }
