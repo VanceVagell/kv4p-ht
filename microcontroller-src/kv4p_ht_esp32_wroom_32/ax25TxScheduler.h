@@ -18,6 +18,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #pragma once
 
 #include <Arduino.h>
+#include <math.h>
 #include <string.h>
 
 #include "globals.h"
@@ -29,6 +30,18 @@ static constexpr uint8_t DEFAULT_KISS_SLOTTIME = 10;
 static constexpr uint8_t AX25_TX_QUEUE_SIZE = 2;
 
 struct [[gnu::packed]] Ax25TxOverride { float freqTx; uint8_t bw; uint8_t ctcssTx; };
+
+inline bool ax25OverrideMatchesChannel(const Ax25TxOverride &txOverride,
+                                       bool channelConfigured, uint8_t bw,
+                                       float freqTx, float freqRx, uint8_t ctcssTx) {
+  static constexpr float FREQ_MATCH_EPSILON_MHZ = 0.0001f;
+  return channelConfigured
+    && txOverride.bw == bw
+    && txOverride.ctcssTx == ctcssTx
+    && fabsf(txOverride.freqTx - freqTx) < FREQ_MATCH_EPSILON_MHZ
+    && fabsf(txOverride.freqTx - freqRx) < FREQ_MATCH_EPSILON_MHZ;
+}
+
 struct Ax25TxJob {
   uint16_t len;
   uint8_t data[AX25_MAX_KISS_DATA_LEN];

@@ -629,13 +629,9 @@ void prepareAx25TxOverrideChannel(const Ax25TxOverride &txOverride) {
 // SA818 group command in that case: it would otherwise also force a second
 // group command immediately after PTT is released.
 bool ax25OverrideMatchesActiveChannel(const Ax25TxOverride &txOverride) {
-  static constexpr float FREQ_MATCH_EPSILON_MHZ = 0.0001f;
-  return radioConfigApplied
-    && (desiredState.flags & HOST_STATE_RADIO_CONFIG_VALID)
-    && txOverride.bw == desiredState.bw
-    && txOverride.ctcssTx == desiredState.ctcss_tx
-    && fabsf(txOverride.freqTx - desiredState.freq_tx) < FREQ_MATCH_EPSILON_MHZ
-    && fabsf(txOverride.freqTx - desiredState.freq_rx) < FREQ_MATCH_EPSILON_MHZ;
+  return ax25OverrideMatchesChannel(txOverride, radioConfigApplied,
+                                    appliedState.bw, appliedState.freq_tx,
+                                    appliedState.freq_rx, appliedState.ctcss_tx);
 }
 
 void ax25TxLoop() {
