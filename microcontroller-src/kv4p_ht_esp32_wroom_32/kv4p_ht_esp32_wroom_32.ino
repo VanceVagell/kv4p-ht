@@ -547,13 +547,18 @@ void handleCommands(ProtocolSession &session, RcvCommand command, uint8_t *param
         uint16_t oldSessionFlags = session.flags;
         session.flags = incomingState.flags & HOST_STATE_SESSION_FLAG_MASK;
         bool sessionFlagsChanged = oldSessionFlags != session.flags;
-        // Desired-state sequence is global across transports; hosts must sync from
-        // DeviceState.appliedSequence before sending their next update.
-        bool globalStateChanged = incomingState.sequence > desiredState.sequence;
-        bool retryFailedGroup = incomingState.sequence == desiredState.sequence
-            && lastDeviceStateError == DEVICE_STATE_ERROR_RADIO_CONFIG_FAILED
-            && radioModuleStatus == RADIO_MODULE_FOUND && !radioGroupPending;
-        if (globalStateChanged) {
+        // HELLO exposes the last applied sequence. A host reconnecting after
+        // failed tuning may reuse the unapplied sequence with new settings.
+        // USB has no disconnect event, so distinguish replacement from retry
+        // by the global payload rather than by the transport session.
+        DesiredStateUpdateKind updateKind = classifyDesiredStateUpdate(
+            incomingState, desiredState, appliedSequence,
+            lastDeviceStateError == DEVICE_STATE_ERROR_RADIO_CONFIG_FAILED
+                && radioModuleStatus == RADIO_MODULE_FOUND && !radioGroupPending);
+        bool replaceDesiredState = updateKind == DesiredStateUpdateKind::NEWER
+            || updateKind == DesiredStateUpdateKind::REPLACE_FAILED;
+        bool retryFailedGroup = updateKind == DesiredStateUpdateKind::RETRY_FAILED;
+        if (replaceDesiredState) {
           const bool freeDvModeChanged =
               ((incomingState.flags ^ desiredState.flags) &
                HOST_STATE_FREEDV_2400B) != 0;
@@ -575,7 +580,7 @@ void handleCommands(ProtocolSession &session, RcvCommand command, uint8_t *param
           radioGroupRequestAllowed = true;
           lastDeviceStateError = DEVICE_STATE_ERROR_NONE;
         }
-        if (sessionFlagsChanged || globalStateChanged || retryFailedGroup) {
+        if (sessionFlagsChanged || replaceDesiredState || retryFailedGroup) {
           reconcileDesiredState();
         }
         esp_task_wdt_reset();

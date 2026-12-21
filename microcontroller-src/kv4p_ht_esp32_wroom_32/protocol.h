@@ -18,6 +18,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #pragma once
 
 #include <Arduino.h>
+#include <string.h>
 #include <type_traits>
 #include "globals.h"
 
@@ -204,6 +205,28 @@ struct [[gnu::packed]] HostDesiredState {
   uint8_t ctcss_rx;
 };
 REQUIRE_TRIVIALLY_COPYABLE(HostDesiredState);
+
+enum class DesiredStateUpdateKind : uint8_t {
+  IGNORE,
+  NEWER,
+  RETRY_FAILED,
+  REPLACE_FAILED,
+};
+
+inline DesiredStateUpdateKind classifyDesiredStateUpdate(
+    const HostDesiredState &incoming, const HostDesiredState &desired,
+    uint32_t appliedSequence, bool failedGroupCanRetry) {
+  if (incoming.sequence > desired.sequence) return DesiredStateUpdateKind::NEWER;
+  if (incoming.sequence != desired.sequence ||
+      incoming.sequence <= appliedSequence || !failedGroupCanRetry)
+    return DesiredStateUpdateKind::IGNORE;
+
+  HostDesiredState incomingGlobal = incoming;
+  incomingGlobal.flags &= HOST_STATE_GLOBAL_FLAG_MASK;
+  return memcmp(&incomingGlobal, &desired, sizeof(desired)) == 0
+      ? DesiredStateUpdateKind::RETRY_FAILED
+      : DesiredStateUpdateKind::REPLACE_FAILED;
+}
 
 struct [[gnu::packed]] DeviceState {
   uint32_t appliedSequence;
