@@ -86,9 +86,11 @@ jobs:
 
       - name: Bundle firmware with the Android app
         run: |
+          # The app loads res/raw/firmware_v<PACKAGED_FIRMWARE_VER>.bin, so derive the name.
+          ver=$(sed -n 's/.*PACKAGED_FIRMWARE_VER = \([0-9]*\);.*/\1/p' android-src/KV4PHT/app/src/main/java/com/vagell/kv4pht/firmware/FirmwareUtils.java)
           install -m 0644 \
             microcontroller-src/.pio/build/esp32dev-release/firmware.bin \
-            android-src/KV4PHT/app/src/main/res/raw/firmware_v18.bin
+            "android-src/KV4PHT/app/src/main/res/raw/firmware_v${ver}.bin"
 
       - name: Set up JDK 17
         uses: actions/setup-java@v6

@@ -96,9 +96,11 @@ jobs:
       - name: Bundle PR firmware with the Android app
         if: github.event_name == 'pull_request'
         run: |
+          # The app loads res/raw/firmware_v<PACKAGED_FIRMWARE_VER>.bin, so derive the name.
+          ver=$(sed -n 's/.*PACKAGED_FIRMWARE_VER = \([0-9]*\);.*/\1/p' app/src/main/java/com/vagell/kv4pht/firmware/FirmwareUtils.java)
           install -m 0644 \
             ../../.pr-firmware/firmware.bin \
-            app/src/main/res/raw/firmware_v18.bin
+            "app/src/main/res/raw/firmware_v${ver}.bin"
       - name: Gradle Check
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}  # Needed to get PR information, if any

@@ -38,4 +38,6 @@ Debug APK: `android-src/KV4PHT/app/build/outputs/apk/debug/app-debug.apk`.
 
 - PCB files: `pcb/`
 - 3D-printed cases: `3d-print-case/`
+- Pairing your phone with the radio: [PAIRING.md](PAIRING.md)
+- Firmware updates over Bluetooth: [docs/ota-updates.md](docs/ota-updates.md)
 - Common problems: [FAQ.md](FAQ.md)
