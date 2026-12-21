@@ -87,6 +87,12 @@ public:
   }
 
   bool busy() const { return command_ != NONE; }
+  bool groupPending() const {
+    return command_ == GROUP || (groupDirty_ && desiredKind_ == GROUP);
+  }
+  bool overridePending() const {
+    return command_ == OVERRIDE || (groupDirty_ && desiredKind_ == OVERRIDE);
+  }
 
   // Setters accept desired state immediately; the callback reports the
   // acknowledgment or timeout after loop() sends the command.

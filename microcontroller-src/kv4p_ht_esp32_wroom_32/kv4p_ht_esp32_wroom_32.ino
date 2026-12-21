@@ -69,8 +69,6 @@ Kv4pBleKissStream::Config bleKissConfig() {
 
 void handleRadioResult(const RadioModule::Result &result);
 RadioModule radio(Serial2, handleRadioResult);
-bool radioGroupPending = false;
-bool radioOverridePending = false;
 bool radioGroupRequestAllowed = false;
 bool radioRestoringAfterAx25 = false;
 HostDesiredState pendingRadioState = {};
@@ -254,7 +252,7 @@ uint8_t deviceMode() {
 
 DeviceState currentDeviceState(uint16_t sessionFlags = 0) {
   return {
-    .appliedSequence = appliedSequence,
+    .appliedSequence = appliedState.sequence,
     .memoryId = appliedState.memoryId,
     .flags = deviceStateFlags(sessionFlags),
     .bw = appliedState.bw,
@@ -304,6 +302,11 @@ bool radioConfigChanged() {
     || appliedState.memoryId != desiredState.memoryId;
 }
 
+bool radioConfigReady() {
+  return !radio.groupPending() && !radio.overridePending()
+      && !radioConfigChanged();
+}
+
 void reconcileDesiredState(bool sendReport = true) {
   bool wantHigh = desiredState.flags & HOST_STATE_HIGH_POWER;
   if (hw.features.hasHL) {
@@ -324,13 +327,13 @@ void reconcileDesiredState(bool sendReport = true) {
   // Never key the transmitter while a retune is pending or being acknowledged.
   if ((desiredState.flags & HOST_STATE_PTT_REQUESTED) && txAllowedByHost()
       && (desiredState.flags & HOST_STATE_RADIO_CONFIG_VALID)
-      && !radioGroupPending && !radioOverridePending && !radioConfigChanged()) {
+      && radioConfigReady()) {
     setMode(MODE_TX);
   } else {
     setMode(rxIdleMode());
   }
-  if (!radioGroupPending && !radioOverridePending && !radioConfigChanged()) {
-    appliedSequence = desiredState.sequence;
+  if (radioConfigReady()) {
+    appliedState.sequence = desiredState.sequence;
     lastDeviceStateError = DEVICE_STATE_ERROR_NONE;
     savePersistedRadioStateIfChanged();
   }
@@ -443,7 +446,7 @@ void applyRadioGroup(const HostDesiredState &state) {
   appliedState.ctcss_rx = state.ctcss_rx;
   appliedState.memoryId = state.memoryId;
   appliedState.flags |= HOST_STATE_RADIO_CONFIG_VALID;
-  appliedSequence = state.sequence;
+  appliedState.sequence = state.sequence;
   radioConfigApplied = true;
   softSquelchEffect.setDeadbandLevel(appliedState.squelch);
   freeDvSquelch.setLevel(appliedState.squelch);
@@ -473,7 +476,6 @@ void initRadio(bool isHigh) {
 void handleRadioResult(const RadioModule::Result &result) {
   switch (result.command) {
     case RadioModule::GROUP:
-      radioGroupPending = false;
       if (result.ok) {
         radioRestoringAfterAx25 = false;
         applyRadioGroup(pendingRadioState);
@@ -489,7 +491,6 @@ void handleRadioResult(const RadioModule::Result &result) {
       reconcileDesiredState(false);
       break;
     case RadioModule::OVERRIDE:
-      radioOverridePending = false;
       if (result.ok) {
         ax25OverrideChannelPrepared = true;
         ax25OverrideChannelReadyAt = millis() + AX25_OVERRIDE_RX_SETTLE_MS;
@@ -514,8 +515,8 @@ void handleRadioResult(const RadioModule::Result &result) {
 
 void radioLoop() {
   radio.loop();
-  if (radioModuleStatus == RADIO_MODULE_FOUND && !radioGroupPending
-      && !radioOverridePending && !ax25OverrideChannelPrepared
+  if (radioModuleStatus == RADIO_MODULE_FOUND && !radio.groupPending()
+      && !radio.overridePending() && !ax25OverrideChannelPrepared
       && mode != MODE_TX && (desiredState.flags & HOST_STATE_RADIO_CONFIG_VALID)
       && radioGroupRequestAllowed && radioConfigChanged()) {
     radioGroupRequestAllowed = false;
@@ -530,7 +531,6 @@ void radioLoop() {
       markDeviceStateDirty();
     } else {
       pendingRadioState = desiredState;
-      radioGroupPending = true;
       reconcileDesiredState(false);
     }
   }
@@ -563,7 +563,7 @@ void handleCommands(ProtocolSession &session, RcvCommand command, uint8_t *param
         // Keep the latest request while GROUP is in flight. Otherwise a host
         // may replace any request the radio has not applied yet.
         bool globalStateChanged = incomingState.sequence >
-            (radioGroupPending ? desiredState.sequence : appliedSequence);
+            (radio.groupPending() ? desiredState.sequence : appliedState.sequence);
         if (globalStateChanged) {
           const bool freeDvModeChanged =
               ((incomingState.flags ^ desiredState.flags) &
@@ -620,7 +620,6 @@ void prepareAx25TxOverrideChannel(const Ax25TxOverride &txOverride) {
   if (radio.group(txOverride.bw, txOverride.freqTx, txOverride.freqTx,
                   txOverride.ctcssTx, RadioModule::OVERRIDE)) {
     radioConfigApplied = false;
-    radioOverridePending = true;
     markDeviceStateDirty();
   } else {
     lastDeviceStateError = DEVICE_STATE_ERROR_RADIO_CONFIG_FAILED;
@@ -652,14 +651,14 @@ void ax25TxLoop() {
     // A host configuration update may have restored the normal radio while
     // this job was waiting, so prepare the target channel again in that case.
     if (!ax25OverrideChannelPrepared || radioConfigApplied) {
-      if (!radioOverridePending && !radioGroupPending && !radio.busy()) {
+      if (!radio.overridePending() && !radio.groupPending() && !radio.busy()) {
         prepareAx25TxOverrideChannel(pendingJob->txOverride);
       }
       return;
     }
     if ((int32_t)(now - ax25OverrideChannelReadyAt) < 0) return;
   }
-  if (radio.busy() || radioGroupPending || radioOverridePending
+  if (radio.busy() || radio.groupPending() || radio.overridePending()
       || (!pendingJob->hasTxOverride && radioConfigChanged())) return;
 
   // Use SoftSQ's raw HF-noise decision for RF/voice carrier detection. Audio
@@ -722,8 +721,7 @@ void rssiLoop() {
         }
       } else if (mode == MODE_RX && !freeDv2400bEnabled()
                  && radioModuleStatus == RADIO_MODULE_FOUND
-                 && !radio.busy() && !radioGroupPending
-                 && !radioOverridePending && !radioConfigChanged()) {
+                 && !radio.busy() && radioConfigReady()) {
         radio.rssi();
       }
     }

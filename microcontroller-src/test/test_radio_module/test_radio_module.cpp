@@ -122,6 +122,34 @@ void test_group_is_queued_until_acknowledged() {
   TEST_ASSERT_TRUE(results[0].ok);
 }
 
+void test_pending_tune_queries_cover_queued_and_active_commands() {
+  FakeRadioPort port;
+  RadioModule radio(port, onResult);
+  TEST_ASSERT_TRUE(radio.begin(RF_SA818_VHF));
+  radio.rssi();
+  radio.loop();
+  TEST_ASSERT_TRUE(radio.busy());
+
+  TEST_ASSERT_TRUE(radio.group(1, 144.0f, 144.0f, 0));
+  TEST_ASSERT_TRUE(radio.groupPending());
+  TEST_ASSERT_FALSE(radio.overridePending());
+  clockMs += 500;
+  radio.loop();
+  TEST_ASSERT_TRUE(radio.groupPending());
+
+  TEST_ASSERT_TRUE(radio.group(1, 146.0f, 146.0f, 0, RadioModule::OVERRIDE));
+  TEST_ASSERT_TRUE(radio.groupPending());
+  TEST_ASSERT_TRUE(radio.overridePending());
+  port.received = "+DMOSETGROUP:0\r\n";
+  radio.loop();
+  TEST_ASSERT_FALSE(radio.groupPending());
+  TEST_ASSERT_TRUE(radio.overridePending());
+  port.received = "+DMOSETGROUP:0\r\n";
+  radio.loop();
+  TEST_ASSERT_FALSE(radio.groupPending());
+  TEST_ASSERT_FALSE(radio.overridePending());
+}
+
 void test_timeout_reports_failure_and_accepts_retry() {
   FakeRadioPort port;
   RadioModule radio(port, onResult);
@@ -223,6 +251,7 @@ int main(int, char **) {
   RUN_TEST(test_initialize_restarts_after_failed_group);
   RUN_TEST(test_initialize_reports_failure_after_second_attempt);
   RUN_TEST(test_group_is_queued_until_acknowledged);
+  RUN_TEST(test_pending_tune_queries_cover_queued_and_active_commands);
   RUN_TEST(test_timeout_reports_failure_and_accepts_retry);
   RUN_TEST(test_rejection_stops_until_another_request);
   RUN_TEST(test_commands_continue_past_half_millis_wrap);
