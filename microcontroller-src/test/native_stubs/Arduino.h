@@ -27,8 +27,14 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #define PI 3.14159265358979323846f
 #endif
 
+// Tests that need time to pass set nativeMillis(); everything else sees 0.
+inline unsigned long &nativeMillis() {
+  static unsigned long now = 0;
+  return now;
+}
+
 inline unsigned long millis() {
-  return 0;
+  return nativeMillis();
 }
 
 class NativeEsp {

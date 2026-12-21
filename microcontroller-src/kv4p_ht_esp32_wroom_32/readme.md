@@ -17,6 +17,9 @@ The KV4P-HT protocol defines the communication interface between the microcontro
 * Added FreeDV 2400B digital voice negotiation with `FEATURE_HAS_FREEDV_2400B` and `HOST_STATE_FREEDV_2400B`. When enabled, 7-byte Codec2 1300 frames use `COMMAND_HOST_TX_DIGITAL` and `COMMAND_RX_DIGITAL` (`0x0E`) instead of ADPCM audio.
 * Added standard KISS `TXDELAY`, `PERSIST`, and `SLOTTIME` controls. Firmware performs CSMA/p-persistence channel access and queues up to two outbound AX.25 KISS DATA frames.
 * Added `COMMAND_HOST_TX_AX25` (`0x0F`) for AX.25 transmission with a temporary TX frequency, bandwidth, and CTCSS configuration.
+* Added Bluetooth pairing using BLE's own bonding (LE Secure Connections, passkey entry): `FEATURE_HAS_BLE_PAIRING` (`1 << 4`), `COMMAND_HOST_SECURITY` / `COMMAND_SECURITY` (`0x10`), and the `00000004-…` characteristic, readable only over a bonded link. The radio blinks its passkey on the LEDs. See [Bluetooth Pairing](#bluetooth-pairing).
+* Added firmware updates over the link, `COMMAND_HOST_OTA` / `COMMAND_OTA` (`0x11`), for USB and paired BLE sessions only. See [docs/ota-updates.md](../../docs/ota-updates.md).
+* New `DeviceState.lastError` value `DEVICE_STATE_ERROR_PAIRING_REQUIRED` (`3`), sent only in a redacted HELLO.
 
 ### v2.0.0.0 (FW: 17)
 
@@ -114,6 +117,8 @@ Audio command ID `0x07` was used by the historical Opus voice stream. Current fi
 | `0x0D`       | `COMMAND_HOST_DESIRED_STATE` | Desired radio/control state snapshot                     |
 | `0x0E`       | `COMMAND_HOST_TX_DIGITAL` | Receive one 7-byte Codec2 1300 frame for FreeDV 2400B    |
 | `0x0F`       | `COMMAND_HOST_TX_AX25` | Queue an AX.25 job with temporary TX configuration |
+| `0x10`       | `COMMAND_HOST_SECURITY` | Pairing status and settings (see [Bluetooth Pairing](#bluetooth-pairing)) |
+| `0x11`       | `COMMAND_HOST_OTA`      | Firmware update step, USB or paired BLE only (see [docs/ota-updates.md](../../docs/ota-updates.md)) |
 
 `COMMAND_HOST_TX_AX25` payload is packed as `float freqTx`, `uint8 bw`, `uint8 ctcssTx`, then
 the AX.25 bytes. Before CSMA, firmware temporarily tunes both RX and TX to the target frequency,
@@ -144,6 +149,8 @@ Audio command ID `0x07` was used by the historical Opus voice stream. Current fi
 | `0x09`       | `COMMAND_WINDOW_UPDATE` | Updates available receive window            |
 | `0x0B`       | `COMMAND_DEVICE_STATE`  | Applied radio/control state snapshot         |
 | `0x0E`       | `COMMAND_RX_DIGITAL`    | Sends one demodulated 7-byte Codec2 1300 frame |
+| `0x10`       | `COMMAND_SECURITY`      | Pairing status: `op, status, flags, pairedPhones` |
+| `0x11`       | `COMMAND_OTA`           | Firmware update reply                        |
 
 ## Command Parameters
 
@@ -339,3 +346,31 @@ A window-based flow control mechanism, inspired by HTTP/2, is used to regulate t
 * `"KV4P" 0x01`: KV4P vendor prefix and protocol version
 * `0x01`: `COMMAND_DEBUG_INFO`
 * `'Error'`: Debug message content
+
+## Bluetooth Pairing
+
+Pairing lets the radio know which phones are allowed to control it and update its firmware. It uses Bluetooth LE's own bonding, LE Secure Connections with passkey entry, so the Bluetooth controller encrypts the link in hardware. Nothing in the kv4p frames changes and the ESP32 spends no CPU on it. Implementation: `blePairing.h` (logic, native-tested), `bleSecurity.h` (Bluedroid), `pairingLed.h` (LED pattern).
+
+* **Passkey.** The radio is a display-only device with no screen, so it shows its random 6-digit passkey on the LEDs. Each digit is a run of blinks (1–9, with 0 shown as 10 blinks), with a 1.5 s pause between digits and a 4 s pause before the code repeats. The built-in LED (GPIO 2) and the RGB LED, if fitted, blink together. The user types the code into the phone's own pairing prompt. "Just Works" pairing is refused.
+* **Pairing window.** New bonds are accepted for 2 minutes after power-on, after holding a button for 5 s with no host connected, or after `OPEN_WINDOW` from a trusted session. Each window has a new passkey. It closes after one successful pairing or 3 failed attempts.
+* **Trusted sessions.** USB is always trusted. A BLE link is trusted once it completes pairing or re-encrypts with an existing bond. Bluetooth Classic is never trusted.
+* **Require pairing** (stored in NVS). When it's on, the radio asks every BLE client to encrypt as soon as it connects: a bonded phone does so silently, and any other phone gets its pairing prompt. An untrusted Bluetooth session gets a HELLO with an all-zero `DeviceState`, `lastError = 3`. It can only send `COMMAND_HOST_SECURITY GET`; everything else it sends is ignored, and nothing else is sent to it. The radio sends a full HELLO once the link becomes trusted.
+* **Asking for pairing.** Apps start pairing, or re-encryption with an existing bond, by reading characteristic `00000004-ba2a-46c9-ae49-01b0961f68bb`. Its permission requires an encrypted link with passkey protection, so the phone's Bluetooth stack pairs first.
+
+### `COMMAND_HOST_SECURITY` (`0x10`)
+
+| op | Name | Arguments | Allowed from |
+| --- | --- | --- | --- |
+| 0 | `GET` | | any session |
+| 1 | `SET_REQUIRE` | `u8` 0 or 1 | trusted sessions |
+| 2 | `FORGET_ALL` | | trusted sessions (the link may drop afterwards) |
+| 3 | `OPEN_WINDOW` | | trusted sessions |
+
+The reply, `COMMAND_SECURITY` (`0x10`), is `[op, status, flags, pairedPhones]`.
+
+- **status:** 0 OK, 1 not authorized, 2 bad request, 3 storage error.
+- **flags:**
+  - bit 0: pairing required
+  - bit 1: this session is trusted
+  - bit 2: the pairing window is open
+

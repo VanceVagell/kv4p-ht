@@ -20,6 +20,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #include <Arduino.h>
 #include <type_traits>
 #include "globals.h"
+#include "blePairing.h"
 
 #define REQUIRE_TRIVIALLY_COPYABLE(T) static_assert(std::is_trivially_copyable<T>::value, #T " must be trivially copyable!")
 
@@ -48,6 +49,8 @@ enum RcvCommand {
   COMMAND_HOST_DESIRED_STATE = 0x0D, // [COMMAND_HOST_DESIRED_STATE(HostDesiredState)]
   COMMAND_HOST_TX_DIGITAL = 0x0E, // [COMMAND_HOST_TX_DIGITAL(7-byte Codec2 1300 frame)]
   COMMAND_HOST_TX_AX25 = 0x0F, // [float freqTx, uint8 bw, uint8 ctcssTx, AX.25 bytes]
+  COMMAND_HOST_SECURITY = 0x10, // [op, ...] pairing settings (see blePairing.h)
+  COMMAND_HOST_OTA = 0x11, // [op, ...] firmware update; trusted sessions only (see otaUpdate.h)
 };
 
 // Outgoing commands (ESP32 -> Android)
@@ -63,6 +66,8 @@ enum SndCommand {
   COMMAND_WINDOW_UPDATE  = 0x09,
   COMMAND_DEVICE_STATE   = 0x0B, // [COMMAND_DEVICE_STATE(DeviceState)]
   COMMAND_RX_DIGITAL     = 0x0E, // [COMMAND_RX_DIGITAL(7-byte Codec2 1300 frame)]
+  COMMAND_SECURITY       = 0x10, // [op, status, flags, bondCount] (see blePairing.h)
+  COMMAND_OTA            = 0x11, // [op, status, ...] firmware update replies (see otaUpdate.h)
 };
 
 // COMMAND_HELLO parameters: Version + initial DeviceState + device name
@@ -80,6 +85,7 @@ REQUIRE_TRIVIALLY_COPYABLE(Version);
 #define FEATURE_HAS_PHY_PTT (1 << 1)
 #define FEATURE_HAS_ESP32_AFSK (1 << 2)
 #define FEATURE_HAS_FREEDV_2400B (1 << 3)
+#define FEATURE_HAS_BLE_PAIRING (1 << 4)  // COMMAND_HOST_SECURITY and COMMAND_HOST_OTA
 #define FEATURE_HAS_NVS_STATUS (1 << 5)
 #define FEATURE_NVS_MISSING    (1 << 6)
 
@@ -174,6 +180,27 @@ bool protocolHasBleSession() {
   return protocolSessionConnected(protocolBleSession);
 }
 
+ProtocolSession *protocolSessionForStream(const Stream &out) {
+  if (protocolUsbSession.stream != nullptr && &out == protocolUsbSession.stream) return &protocolUsbSession;
+  if (protocolBtSession.stream != nullptr && &out == protocolBtSession.stream) return &protocolBtSession;
+  if (protocolBleSession.stream != nullptr && &out == protocolBleSession.stream) return &protocolBleSession;
+  return nullptr;
+}
+
+// USB needs physical access, so it is always trusted. BLE is trusted once the
+// link is bonded and encrypted (blePairing.h). Bluetooth Classic never is.
+bool protocolSessionTrusted(const ProtocolSession &session) {
+  if (&session == &protocolUsbSession) return true;
+  if (&session == &protocolBleSession) return blePairingLinkTrusted();
+  return false;
+}
+
+// With "require pairing" on, untrusted Bluetooth sessions may only see a
+// redacted HELLO and ask for the security status.
+bool protocolSessionBlocked(const ProtocolSession &session) {
+  return blePairing.requirePairing && !protocolSessionTrusted(session);
+}
+
 bool protocolAnySessionFlag(uint16_t flag) {
   return (protocolSessionConnected(protocolUsbSession) && (protocolUsbSession.flags & flag))
     || (protocolHasBtSession() && (protocolBtSession.flags & flag))
@@ -190,6 +217,8 @@ enum DeviceStateError : uint8_t {
   DEVICE_STATE_ERROR_NONE = 0,
   DEVICE_STATE_ERROR_RADIO_CONFIG_FAILED = 1,
   DEVICE_STATE_ERROR_FILTERS_FAILED = 2,
+  // Sent in a redacted HELLO to a Bluetooth session that must pair first.
+  DEVICE_STATE_ERROR_PAIRING_REQUIRED = 3,
 };
 
 struct [[gnu::packed]] HostDesiredState {
@@ -286,6 +315,10 @@ void sendKissFrame(Stream &out, uint8_t kissCommand, const uint8_t *payload, siz
   if (len > (PROTO_MTU + KV4P_VENDOR_HEADER_LEN)) {
     len = PROTO_MTU + KV4P_VENDOR_HEADER_LEN;
   }
+  ProtocolSession *session = protocolSessionForStream(out);
+  if (session != nullptr && protocolSessionBlocked(*session)) {
+    return;  // received packets and radio data stay private until paired
+  }
   KissBufferedWriter writer(out);
   writer.begin(kissCommand);
   for (size_t i = 0; i < len; i++) {
@@ -324,6 +357,12 @@ void sendKv4pVendorFrame(Stream &out, uint8_t kv4pCommand, const uint8_t *payloa
   }
   if (len > PROTO_MTU) {
     len = PROTO_MTU;
+  }
+  ProtocolSession *session = protocolSessionForStream(out);
+  if (session != nullptr && protocolSessionBlocked(*session)
+      && kv4pCommand != COMMAND_HELLO && kv4pCommand != COMMAND_WINDOW_UPDATE
+      && kv4pCommand != COMMAND_SECURITY) {
+    return;
   }
   KissBufferedWriter writer(out);
   writer.begin(KISS_CMD_SETHARDWARE);
@@ -379,6 +418,17 @@ void inline sendHello(Stream &out, uint16_t ver, char radioModuleStatus, size_t 
 }
 
 void inline sendHello(ProtocolSession &session, uint16_t ver, char radioModuleStatus, RfModuleType rfModuleType, float minRadioFreq, float maxRadioFreq, uint8_t features, const DeviceState &deviceState, const char *name) {
+  if (protocolSessionBlocked(session)) {
+    // Reveal nothing about the radio's configuration until the phone has paired.
+    DeviceState redacted;
+    memset(&redacted, 0, sizeof(redacted));
+    redacted.memoryId = -1;
+    redacted.radioModuleStatus = deviceState.radioModuleStatus;
+    redacted.mode = DEVICE_MODE_STOPPED;
+    redacted.lastError = DEVICE_STATE_ERROR_PAIRING_REQUIRED;
+    sendHello(*session.stream, ver, radioModuleStatus, session.windowSize, rfModuleType, minRadioFreq, maxRadioFreq, features, redacted, name);
+    return;
+  }
   sendHello(*session.stream, ver, radioModuleStatus, session.windowSize, rfModuleType, minRadioFreq, maxRadioFreq, features, deviceState, name);
 }
 
@@ -438,6 +488,8 @@ void inline sendWindowAck(size_t size) {
 }
 
 typedef void (*CommandCallback)(ProtocolSession &session, RcvCommand command, uint8_t *params, size_t param_len);
+// Pairing and firmware-update commands, handled here rather than by the sketch.
+bool protocolHandleBuiltinCommand(ProtocolSession &session, uint8_t command, const uint8_t *params, size_t len);
 typedef void (*Ax25Callback)(uint8_t *ax25, size_t ax25_len);
 typedef void (*KissParameterCallback)(uint8_t command, uint8_t value);
 
@@ -537,6 +589,14 @@ private:
     if (kissPort != KISS_PORT_0) {
       return;
     }
+    if (protocolSessionBlocked(_session)) {
+      // Only the security status may be asked for before pairing.
+      if (kissCommand == KISS_CMD_SETHARDWARE && payloadLen >= KV4P_VENDOR_HEADER_LEN
+          && payload[5] == COMMAND_HOST_SECURITY) {
+        processVendorFrame(payload, payloadLen);
+      }
+      return;
+    }
     if (kissCommand == KISS_CMD_DATA) {
       if (payloadLen > 0 && payloadLen <= AX25_MAX_KISS_DATA_LEN) {
         _ax25Callback(payload, payloadLen);
@@ -560,8 +620,13 @@ private:
     if (payload[4] != KV4P_PROTOCOL_VERSION) {
       return;
     }
+    uint8_t *params = payload + KV4P_VENDOR_HEADER_LEN;
+    size_t paramLen = payloadLen - KV4P_VENDOR_HEADER_LEN;
+    if (protocolHandleBuiltinCommand(_session, payload[5], params, paramLen)) {
+      return;
+    }
     RcvCommand command = (RcvCommand)payload[5];
-    _callback(_session, command, payload + KV4P_VENDOR_HEADER_LEN, payloadLen - KV4P_VENDOR_HEADER_LEN);
+    _callback(_session, command, params, paramLen);
   }
 
   void resetParser() {
@@ -589,4 +654,73 @@ KissParser parser(protocolUsbSession, &handleCommands, &handleAx25Data, &handleK
 
 void inline protocolLoop() {
   parser.loop();
+}
+
+#include "otaUpdate.h"
+
+// ---- COMMAND_HOST_SECURITY (see blePairing.h) ----
+
+inline void securityReply(ProtocolSession &session, uint8_t op, uint8_t status) {
+  if (session.stream == nullptr) return;
+  uint8_t flags = (blePairing.requirePairing ? SECURITY_FLAG_REQUIRE_PAIRING : 0)
+    | (protocolSessionTrusted(session) ? SECURITY_FLAG_SESSION_TRUSTED : 0)
+    | (blePairing.windowOpen ? SECURITY_FLAG_WINDOW_OPEN : 0);
+  uint8_t bonds = blePairingBondCount != nullptr ? blePairingBondCount() : 0;
+  uint8_t reply[4] = {op, status, flags, bonds};
+  sendKv4pVendorFrame(*session.stream, COMMAND_SECURITY, reply, sizeof(reply));
+}
+
+inline void securityHandleCommand(ProtocolSession &session, const uint8_t *params, size_t len) {
+  if (len < 1) return;
+  uint8_t op = params[0];
+  if (op == SECURITY_OP_GET) {
+    securityReply(session, op, len == 1 ? SECURITY_STATUS_OK : SECURITY_STATUS_BAD_REQUEST);
+    return;
+  }
+  if (!protocolSessionTrusted(session)) {
+    securityReply(session, op, SECURITY_STATUS_NOT_AUTHORIZED);
+    return;
+  }
+  switch (op) {
+    case SECURITY_OP_SET_REQUIRE: {
+      if (len != 2 || params[1] > 1) {
+        securityReply(session, op, SECURITY_STATUS_BAD_REQUEST);
+        return;
+      }
+      bool require = params[1] == 1;
+      if (blePairingSaveRequire != nullptr && !blePairingSaveRequire(require)) {
+        securityReply(session, op, SECURITY_STATUS_STORAGE_ERROR);
+        return;
+      }
+      blePairing.requirePairing = require;
+      securityReply(session, op, SECURITY_STATUS_OK);
+      return;
+    }
+    case SECURITY_OP_FORGET_ALL:
+      if (len != 1) break;
+      securityReply(session, op, SECURITY_STATUS_OK);
+      blePairing.forgetPending = true;  // after the reply: this link may be the one forgotten
+      return;
+    case SECURITY_OP_OPEN_WINDOW:
+      if (len != 1) break;
+      blePairingOpenWindow(millis());
+      securityReply(session, op, SECURITY_STATUS_OK);
+      return;
+    default:
+      break;
+  }
+  securityReply(session, op, SECURITY_STATUS_BAD_REQUEST);
+}
+
+bool protocolHandleBuiltinCommand(ProtocolSession &session, uint8_t command, const uint8_t *params, size_t len) {
+  switch (command) {
+    case COMMAND_HOST_SECURITY:
+      securityHandleCommand(session, params, len);
+      return true;
+    case COMMAND_HOST_OTA:
+      otaHandleCommand(session, params, len);
+      return true;
+    default:
+      return false;
+  }
 }

@@ -19,6 +19,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 #include <Arduino.h>
 #include "globals.h"
+#include "blePairing.h"
 
 #define NUM_PIXELS 1
 
@@ -29,6 +30,7 @@ const RGBColor COLOR_TX = {16, 16, 0};
 const RGBColor COLOR_APRS_TX = {0, 32, 32};
 const RGBColor COLOR_APRS_RX = {32, 0, 32};
 const RGBColor COLOR_BLACK = {0, 0, 0};
+const RGBColor COLOR_PAIRING = {24, 24, 24};
 const uint32_t APRS_LED_PULSE_MS = 300;
 
 RGBColor ledPulseColor = COLOR_BLACK;
@@ -79,6 +81,13 @@ void inline showLEDs() {
     if ((int32_t)(ledPulseUntil - now) > 0) {
       digitalWrite(hw.pins.pinLed, ledPulseBuiltinOn ? HIGH : LOW);
       neopixelColor(ledPulseColor);
+      return;
+    }
+    bool pairingOn = false;
+    if (mode != MODE_TX && blePairingLedState(now, pairingOn)) {
+      // Bluetooth pairing: both LEDs blink the passkey (blePairing.h, pairingLed.h).
+      digitalWrite(hw.pins.pinLed, pairingOn ? HIGH : LOW);
+      neopixelColor(pairingOn ? COLOR_PAIRING : COLOR_BLACK);
       return;
     }
     switch (mode) {

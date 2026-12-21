@@ -38,6 +38,9 @@ namespace blekiss {
 static constexpr const char *BLE_KISS_SERVICE_UUID = "00000001-ba2a-46c9-ae49-01b0961f68bb";
 static constexpr const char *BLE_KISS_TX_CHAR_UUID = "00000002-ba2a-46c9-ae49-01b0961f68bb";
 static constexpr const char *BLE_KISS_RX_CHAR_UUID = "00000003-ba2a-46c9-ae49-01b0961f68bb";
+// kv4p extension: readable only over a bonded, authenticated (passkey) link.
+// Reading it is how an app asks the phone to pair or to re-encrypt with its bond.
+static constexpr const char *BLE_KISS_SECURE_CHAR_UUID = "00000004-ba2a-46c9-ae49-01b0961f68bb";
 
 } // namespace blekiss
 
@@ -61,6 +64,10 @@ public:
     const char *serviceUuid = blekiss::BLE_KISS_SERVICE_UUID;
     const char *txCharUuid = blekiss::BLE_KISS_TX_CHAR_UUID;
     const char *rxCharUuid = blekiss::BLE_KISS_RX_CHAR_UUID;
+    const char *secureCharUuid = nullptr;  // optional; see BLE_KISS_SECURE_CHAR_UUID
+    // Called from the Bluetooth task when a client connects or disconnects.
+    void (*onClientConnect)(const uint8_t remoteAddress[6]) = nullptr;
+    void (*onClientDisconnect)() = nullptr;
     bool autoStartAdvertising = true;
     bool restartAdvertisingOnDisconnect = true;
     bool requireNotifySubscription = true;
@@ -137,6 +144,15 @@ public:
     if (_rxChar == nullptr || _txChar == nullptr) {
       instanceSlot() = nullptr;
       return false;
+    }
+    if (_config.secureCharUuid != nullptr) {
+      BLECharacteristic *secure = service->createCharacteristic(
+          _config.secureCharUuid, BLECharacteristic::PROPERTY_READ);
+      if (secure != nullptr) {
+        secure->setAccessPermissions(ESP_GATT_PERM_READ_ENC_MITM);
+        uint8_t paired = 1;
+        secure->setValue(&paired, 1);
+      }
     }
 
     _notifyDescriptor = new BLE2902();
@@ -728,6 +744,9 @@ private:
     _notifyBackoffUntilMs = 0;
     _lastNotifySucceeded = false;
     _lastNotifyStatusSeen = false;
+    if (_config.onClientConnect != nullptr && param != nullptr) {
+      _config.onClientConnect(param->connect.remote_bda);
+    }
     if (_server != nullptr && param != nullptr) {
       _connId = param->connect.conn_id;
       _hasConnId = true;
@@ -754,6 +773,9 @@ private:
     resetConnectionState();
     clearIncomingStream();
     clearQueue();
+    if (_config.onClientDisconnect != nullptr) {
+      _config.onClientDisconnect();
+    }
 
     if (_config.restartAdvertisingOnDisconnect && advertisingAllowed()) {
       startAdvertising();

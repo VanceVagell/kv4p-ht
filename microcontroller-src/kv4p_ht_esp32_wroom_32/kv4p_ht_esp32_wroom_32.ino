@@ -24,6 +24,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #include "globals.h"
 #include "debug.h"
 #include "BluedroidBleKissGattStream.h"
+#include "bleSecurity.h"
 #include "led.h"
 #include "protocol.h"
 #include "state.h"
@@ -64,6 +65,9 @@ Kv4pBleKissStream::Config bleKissConfig() {
   cfg.notifyFailureBackoffMs = 25;
   cfg.writeQueueWaitMs = 15;
   cfg.txPower = ESP_PWR_LVL_P7;
+  cfg.secureCharUuid = blekiss::BLE_KISS_SECURE_CHAR_UUID;
+  cfg.onClientConnect = &bleSecurityClientConnected;
+  cfg.onClientDisconnect = &bleSecurityClientDisconnected;
   return cfg;
 }
 
@@ -199,7 +203,8 @@ uint8_t getFirmwareFeatures() {
     | (hw.features.hasPhysPTT ? FEATURE_HAS_PHY_PTT : 0)
     | FEATURE_HAS_ESP32_AFSK
     | FEATURE_HAS_FREEDV_2400B
-    | nvsStatusFeatureBits(hwConfigMissingAtBoot);
+    | nvsStatusFeatureBits(hwConfigMissingAtBoot)
+    | FEATURE_HAS_BLE_PAIRING;
 }
 
 Mode rxIdleMode() {
@@ -389,6 +394,9 @@ void setMode(Mode newMode) {
 }
 
 void setup() {
+  // First: if this is a new firmware that keeps crashing, go back to the old one.
+  otaBootCheck();
+  otaTransmitting = []() { return mode == MODE_TX; };
   boardSetup();
   loadPersistedRadioState();
   // Communication with Android via USB cable
@@ -416,6 +424,9 @@ void setup() {
   if (!bleKissStream.begin()) {
     Serial.println("BLE KISS init failed");
   } else {
+    bleSecuritySetup();
+    // Phones can pair for 2 minutes after power-on (the LEDs blink the passkey).
+    blePairingOpenWindow(millis());
     Serial.print("BLE KISS advertising as ");
     Serial.println(deviceName);
   }
@@ -721,6 +732,7 @@ void bluetoothLoop() {
   } else if (!connected && bluetoothProtocolConnected) {
     bluetoothProtocolConnected = false;
     protocolBtSession.connected = false;
+    otaSessionClosed(protocolBtSession);
     uint16_t oldSessionFlags = protocolBtSession.flags;
     protocolBtSession.flags = 0;
     bluetoothParser.reset();
@@ -747,11 +759,20 @@ void bleKissLoop() {
   } else if ((!connected || !protocolReady) && bleKissProtocolConnected) {
     bleKissProtocolConnected = false;
     protocolBleSession.connected = false;
+    otaSessionClosed(protocolBleSession);
     uint16_t oldSessionFlags = protocolBleSession.flags;
     protocolBleSession.flags = 0;
     bleKissParser.reset();
     if (oldSessionFlags != 0) {
       reconcileDesiredState();
+    }
+  }
+
+  if (blePairing.helloDue) {
+    blePairing.helloDue = false;
+    // A phone that had to pair first only got a redacted HELLO; now it gets the real one.
+    if (bleKissProtocolConnected && blePairing.requirePairing) {
+      sendHello(protocolBleSession, FIRMWARE_VER, radioModuleStatus, hw.rfModuleType, moduleMinRadioFreq(), moduleMaxRadioFreq(), getFirmwareFeatures(), currentDeviceState(protocolBleSession.flags), deviceName);
     }
   }
 
@@ -775,6 +796,10 @@ void loop() {
   debugLoop();
   ledLoop();
   buttonsLoop();
+  otaLoop();
+  // The button opens pairing only while no host is connected (otherwise it's PTT).
+  blePairingLoop(isPhysPtt1Down || isPhysPtt2Down,
+                 protocolHasBleSession() || protocolHasBtSession() || protocolUsbSession.hostActivitySeen);
   protocolLoop();
   usbHostLoop();
   bluetoothLoop();
