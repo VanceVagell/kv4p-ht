@@ -206,29 +206,6 @@ struct [[gnu::packed]] HostDesiredState {
 };
 REQUIRE_TRIVIALLY_COPYABLE(HostDesiredState);
 
-inline bool shouldAcceptDesiredState(
-    const HostDesiredState &incoming, const HostDesiredState &desired,
-    uint32_t appliedSequence, bool failedGroupCanRetry,
-    bool normalConfigApplied) {
-  if (incoming.sequence > desired.sequence) return true;
-  if (!failedGroupCanRetry) return false;
-  // A reconnecting host can reuse any sequence not yet applied, even when
-  // several newer requests failed before it connected.
-  if (incoming.sequence > appliedSequence) return true;
-  // After a failed AX.25 channel restoration, the normal channel may be
-  // unapplied even though its sequence was already acknowledged.
-  return !normalConfigApplied && incoming.sequence == appliedSequence
-      && incoming.sequence == desired.sequence
-      && incoming.memoryId == desired.memoryId
-      && (incoming.flags & HOST_STATE_GLOBAL_FLAG_MASK) == desired.flags
-      && incoming.bw == desired.bw
-      && incoming.freq_tx == desired.freq_tx
-      && incoming.freq_rx == desired.freq_rx
-      && incoming.ctcss_tx == desired.ctcss_tx
-      && incoming.squelch == desired.squelch
-      && incoming.ctcss_rx == desired.ctcss_rx;
-}
-
 struct [[gnu::packed]] DeviceState {
   uint32_t appliedSequence;
   int32_t memoryId;

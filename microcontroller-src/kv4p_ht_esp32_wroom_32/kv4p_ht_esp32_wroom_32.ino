@@ -72,6 +72,7 @@ RadioModule radio(Serial2, handleRadioResult);
 bool radioGroupPending = false;
 bool radioOverridePending = false;
 bool radioGroupRequestAllowed = false;
+bool radioRestoringAfterAx25 = false;
 HostDesiredState pendingRadioState = {};
 BluetoothSerial SerialBT;
 Kv4pBleKissStream bleKissStream(bleKissConfig());
@@ -474,8 +475,14 @@ void handleRadioResult(const RadioModule::Result &result) {
     case RadioModule::GROUP:
       radioGroupPending = false;
       if (result.ok) {
+        radioRestoringAfterAx25 = false;
         applyRadioGroup(pendingRadioState);
       } else {
+        if (radioRestoringAfterAx25) {
+          _LOGE("Failed to restore normal channel after AX.25; restarting");
+          ESP.restart();
+          return;
+        }
         radioConfigApplied = false;
         lastDeviceStateError = DEVICE_STATE_ERROR_RADIO_CONFIG_FAILED;
       }
@@ -514,6 +521,11 @@ void radioLoop() {
     radioGroupRequestAllowed = false;
     if (!radio.group(desiredState.bw, desiredState.freq_tx, desiredState.freq_rx,
                      desiredState.ctcss_tx)) {
+      if (radioRestoringAfterAx25) {
+        _LOGE("Could not queue normal channel restoration after AX.25; restarting");
+        ESP.restart();
+        return;
+      }
       lastDeviceStateError = DEVICE_STATE_ERROR_RADIO_CONFIG_FAILED;
       markDeviceStateDirty();
     } else {
@@ -548,13 +560,10 @@ void handleCommands(ProtocolSession &session, RcvCommand command, uint8_t *param
         uint16_t oldSessionFlags = session.flags;
         session.flags = incomingState.flags & HOST_STATE_SESSION_FLAG_MASK;
         bool sessionFlagsChanged = oldSessionFlags != session.flags;
-        // HELLO exposes the last applied sequence. A reconnecting host may
-        // replace a failed request using a sequence the radio has not applied.
-        bool globalStateChanged = shouldAcceptDesiredState(
-            incomingState, desiredState, appliedSequence,
-            lastDeviceStateError == DEVICE_STATE_ERROR_RADIO_CONFIG_FAILED
-                && radioModuleStatus == RADIO_MODULE_FOUND && !radioGroupPending,
-            radioConfigApplied);
+        // Keep the latest request while GROUP is in flight. Otherwise a host
+        // may replace any request the radio has not applied yet.
+        bool globalStateChanged = incomingState.sequence >
+            (radioGroupPending ? desiredState.sequence : appliedSequence);
         if (globalStateChanged) {
           const bool freeDvModeChanged =
               ((incomingState.flags ^ desiredState.flags) &
@@ -692,6 +701,7 @@ void ax25TxLoop() {
   } while (job != nullptr);
   setMode(rxIdleMode());
   if (sentOverride) {
+    if (ax25OverrideChannelPrepared) radioRestoringAfterAx25 = true;
     ax25OverrideChannelPrepared = false;
     radioGroupRequestAllowed = true;
   }
