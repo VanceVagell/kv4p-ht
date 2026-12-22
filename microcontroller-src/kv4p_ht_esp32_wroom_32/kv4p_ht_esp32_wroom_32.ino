@@ -376,6 +376,17 @@ void setMode(Mode newMode) {
 
 void setup() {
   boardSetup();
+  // Configure radio control pins before powering up the module.
+  pinMode(hw.pins.pinPtt, OUTPUT);
+  digitalWrite(hw.pins.pinPtt, HIGH);
+  pinMode(hw.pins.pinSq, INPUT);
+  if (hw.features.hasHL) {
+    pinMode(hw.pins.pinHl, OUTPUT);
+    digitalWrite(hw.pins.pinHl, LOW);
+  }
+  pinMode(hw.pins.pinPd, OUTPUT);
+  digitalWrite(hw.pins.pinPd, HIGH);
+  const uint32_t radioPdRaisedAt = millis();
   loadPersistedRadioState();
   // Communication with Android via USB cable
   Serial.setRxBufferSize(USB_BUFFER_SIZE);
@@ -409,16 +420,6 @@ void setup() {
   esp_task_wdt_init(10, true);  // Reboot if locked up for a bit
   esp_task_wdt_add(NULL);       // Add the current task to WDT watch
   buttonsSetup();
-  // Set up radio module defaults
-  pinMode(hw.pins.pinPd, OUTPUT);
-  digitalWrite(hw.pins.pinPd, HIGH);  // Power on
-  pinMode(hw.pins.pinPtt, OUTPUT);
-  digitalWrite(hw.pins.pinPtt, HIGH);  // Rx
-  pinMode(hw.pins.pinSq, INPUT);
-  if (hw.features.hasHL) {
-    pinMode(hw.pins.pinHl, OUTPUT);
-    digitalWrite(hw.pins.pinHl, LOW);  // High power
-  }
   // Communication with DRA818V radio module via GPIO pins
   Serial2.begin(9600, SERIAL_8N1, hw.pins.pinRfModuleRxd, hw.pins.pinRfModuleTxd);
   //
@@ -428,6 +429,10 @@ void setup() {
   setMode(MODE_STOPPED);
   initI2SRx();
   ledSetup();
+  const uint32_t radioPdElapsed = millis() - radioPdRaisedAt;
+  if (radioPdElapsed < RadioModule::PD_SETTLE_MS) {
+    delay(RadioModule::PD_SETTLE_MS - radioPdElapsed);
+  }
   initRadio((desiredState.flags & HOST_STATE_HIGH_POWER) != 0);
   reconcileDesiredState(false);
   sendHello(protocolUsbSession, FIRMWARE_VER, radioModuleStatus, hw.rfModuleType,

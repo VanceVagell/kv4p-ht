@@ -10,6 +10,7 @@
 // by loop() without blocking the audio and protocol paths.
 class RadioModule {
 public:
+  static constexpr uint32_t PD_SETTLE_MS = 500;
   enum Command : uint8_t { NONE, HANDSHAKE, VOLUME, FILTER, GROUP, OVERRIDE, RSSI };
   struct Result { Command command; bool ok; int value; };
   using Callback = void (*)(const Result &);
@@ -29,7 +30,6 @@ public:
   bool initialize(RfModuleType type, const InitSettings &settings, Progress progress = nullptr) {
     initializing_ = true;
     bool ready = false;
-    digitalWrite(settings.pdPin, HIGH); delay(50);
     for (uint8_t attempt = 0; attempt < 2; ++attempt) {
       if (progress) progress();
       if (begin(type, 3, progress)) {
@@ -48,7 +48,7 @@ public:
         digitalWrite(settings.pdPin, LOW);
         delay(100);
         digitalWrite(settings.pdPin, HIGH);
-        delay(500);
+        delay(PD_SETTLE_MS);
       }
     }
     initializing_ = false;
