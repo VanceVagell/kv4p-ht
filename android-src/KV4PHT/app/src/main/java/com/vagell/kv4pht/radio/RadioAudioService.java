@@ -198,7 +198,7 @@ public class RadioAudioService extends Service {
     private float audioTrackVolume = 0.0f;
     private AudioFocusRequest audioFocusRequest;
     private boolean hasAudioFocus = false;
-    private final byte[] txAudioFrame = new byte[AUDIO_FRAME_BYTES * 2];
+    private final byte[] txAudioFrame = new byte[AUDIO_FRAME_BYTES * BleKissRadioTransport.MAX_TX_AUDIO_FRAMES];
     private int pendingTxAudioBytes;
     private final ImaAdpcm.Encoder txAudioEncoder = new ImaAdpcm.Encoder();
     private Codec2 codec2;
@@ -3050,18 +3050,19 @@ public class RadioAudioService extends Service {
                 applyMicGain(samples, AUDIO_FRAME_SAMPLES);
             }
             RadioTransport transport = activeTransport.get();
-            boolean batch = !dataMode && transport instanceof BleKissRadioTransport
-                    && ((BleKissRadioTransport) transport).supportsBatchedTxAudio();
-            if (!batch && pendingTxAudioBytes != 0) {
+            int batchFrames = !dataMode && transport instanceof BleKissRadioTransport
+                    ? ((BleKissRadioTransport) transport).txAudioBatchSize() : 1;
+            int batchBytes = batchFrames * AUDIO_FRAME_BYTES;
+            // A smaller negotiated MTU can leave a complete batch waiting.
+            if (pendingTxAudioBytes >= batchBytes) {
                 pendingFrame = Arrays.copyOf(txAudioFrame, pendingTxAudioBytes);
                 pendingTxAudioBytes = 0;
             }
             int encodedLength = txAudioEncoder.encodeBlock(samples, 0, AUDIO_FRAME_SAMPLES,
                     txAudioFrame, pendingTxAudioBytes);
-            if (batch && pendingTxAudioBytes == 0) {
-                pendingTxAudioBytes = encodedLength;
-            } else {
-                currentFrame = Arrays.copyOf(txAudioFrame, pendingTxAudioBytes + encodedLength);
+            pendingTxAudioBytes += encodedLength;
+            if (pendingTxAudioBytes >= batchBytes) {
+                currentFrame = Arrays.copyOf(txAudioFrame, pendingTxAudioBytes);
                 pendingTxAudioBytes = 0;
             }
         }

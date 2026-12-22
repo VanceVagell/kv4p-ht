@@ -1,7 +1,6 @@
 package com.vagell.kv4pht.radio;
 
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import android.bluetooth.BluetoothAdapter;
@@ -62,17 +61,21 @@ public class BleKissRadioTransportTest {
             assertEquals(20, (int) ReflectionHelpers.getField(transport, "attPayloadSize"));
             Shadows.shadowOf(Looper.getMainLooper()).idle();
             assertEquals(244, (int) ReflectionHelpers.getField(transport, "attPayloadSize"));
-            assertFalse(transport.supportsBatchedTxAudio());
+            assertEquals(1, transport.txAudioBatchSize());
+
+            callback.onMtuChanged(gatt, 303, BluetoothGatt.GATT_SUCCESS);
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
+            assertEquals(2, transport.txAudioBatchSize());
 
             callback.onMtuChanged(gatt, 517, BluetoothGatt.GATT_SUCCESS);
             Shadows.shadowOf(Looper.getMainLooper()).idle();
             assertEquals(512, (int) ReflectionHelpers.getField(transport, "attPayloadSize"));
-            assertTrue(transport.supportsBatchedTxAudio());
+            assertEquals(3, transport.txAudioBatchSize());
             assertTrue(errors.toString(), errors.isEmpty());
         } finally {
             transport.close();
         }
         assertEquals(20, (int) ReflectionHelpers.getField(transport, "attPayloadSize"));
-        assertFalse(transport.supportsBatchedTxAudio());
+        assertEquals(1, transport.txAudioBatchSize());
     }
 }
