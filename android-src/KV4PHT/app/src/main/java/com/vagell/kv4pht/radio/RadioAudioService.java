@@ -3286,7 +3286,8 @@ public class RadioAudioService extends Service {
      * @param len   The length of the audio data in bytes.
      */
     private void handleRxAudio(final ByteBuffer param, final int offset, final int len) {
-        if (param == null || !param.hasArray() || offset < 0 || len <= 0 || param.limit() < offset + len) {
+        if (param == null || !param.hasArray() || offset < 0
+                || len != AUDIO_FRAME_BYTES || param.limit() < offset + len) {
             return;
         }
         int decoded = ImaAdpcm.decodeBlock(param.array(), offset, len, pcm16, 0, AUDIO_FRAME_SAMPLES);

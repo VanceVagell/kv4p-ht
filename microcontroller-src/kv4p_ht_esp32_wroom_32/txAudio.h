@@ -150,7 +150,7 @@ void endI2STx() {
 }
 
 void processTxAudio(uint8_t *src, size_t len) {
-  if (!src || len == 0 || !txStreamConfigured) {
+  if (!src || len == 0 || len % AUDIO_FRAME_BYTES != 0 || !txStreamConfigured) {
     return;
   }
   txWatchDog.onFrame(millis());
