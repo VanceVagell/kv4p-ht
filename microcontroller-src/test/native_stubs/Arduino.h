@@ -31,6 +31,10 @@ inline unsigned long millis() {
   return 0;
 }
 
+constexpr uint8_t LOW = 0;
+constexpr uint8_t HIGH = 1;
+inline void digitalWrite(int8_t, uint8_t) {}
+
 class NativeEsp {
 public:
   uint64_t getEfuseMac() const {

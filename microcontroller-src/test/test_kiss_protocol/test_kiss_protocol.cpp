@@ -293,6 +293,19 @@ void test_ax25_scheduler_retains_frequency_override_with_job() {
   TEST_ASSERT_FLOAT_WITHIN(0.001f, 146.520f, scheduler.head()->txOverride.freqTx);
 }
 
+void test_ax25_override_checks_applied_channel_during_pending_retune() {
+  Ax25TxScheduler scheduler;
+  const uint8_t frame[] = {0x11};
+  Ax25TxOverride txOverride = {.freqTx = 146.0f, .bw = 1, .ctcssTx = 0};
+  TEST_ASSERT_TRUE(scheduler.enqueue(frame, sizeof(frame), &txOverride));
+  const Ax25TxOverride &pending = scheduler.head()->txOverride;
+
+  // The host now desires 146 MHz, but the last acknowledged channel is 144 MHz.
+  TEST_ASSERT_FALSE(ax25OverrideMatchesChannel(pending, true, 1, 144.0f, 144.0f, 0));
+  TEST_ASSERT_TRUE(ax25OverrideMatchesChannel(pending, true, 1, 146.0f, 146.0f, 0));
+  TEST_ASSERT_FALSE(ax25OverrideMatchesChannel(pending, false, 1, 146.0f, 146.0f, 0));
+}
+
 void test_disallowed_standard_job_is_dropped_before_override() {
   Ax25TxScheduler scheduler;
   const uint8_t frame[] = {0x11};
@@ -638,6 +651,7 @@ static int runKissProtocolTests() {
   RUN_TEST(test_ax25_scheduler_does_not_restart_head_backoff_when_second_frame_arrives);
   RUN_TEST(test_ax25_scheduler_uses_kiss_txdelay_units);
   RUN_TEST(test_ax25_scheduler_retains_frequency_override_with_job);
+  RUN_TEST(test_ax25_override_checks_applied_channel_during_pending_retune);
   RUN_TEST(test_disallowed_standard_job_is_dropped_before_override);
   RUN_TEST(test_multiple_complete_frames_in_one_buffer);
   RUN_TEST(test_split_frame_across_loop_calls);
