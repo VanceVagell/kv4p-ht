@@ -556,7 +556,9 @@ void test_normal_reset_suppresses_stored_dump() {
   for (auto reason : {ESP_RST_POWERON, ESP_RST_EXT, ESP_RST_SW, ESP_RST_DEEPSLEEP,
                       ESP_RST_BROWNOUT, ESP_RST_SDIO, ESP_RST_UNKNOWN}) {
     strcpy(ResetDiagnostics::dump, "Old crash");
-    ResetDiagnostics::captureCrashDump(reason);
+    fakeResetReason = reason;
+    ResetDiagnostics::setupCrashReport();
+    TEST_ASSERT_EQUAL_STRING(ResetDiagnostics::resetReasonName(reason), ResetDiagnostics::resetReason);
     TEST_ASSERT_EQUAL_STRING("", ResetDiagnostics::dump);
   }
   sendHello(expected, 19, 'f', 2048, RF_SA818_VHF, 134.0f, 174.0f, 0, state, "radio");
@@ -569,8 +571,12 @@ void test_session_hello_replays_one_crash_report_after_panic_or_watchdog() {
   FakeStream expected, first, second;
   DeviceState state = {};
   for (auto reason : {ESP_RST_PANIC, ESP_RST_INT_WDT, ESP_RST_TASK_WDT, ESP_RST_WDT}) {
-    ResetDiagnostics::captureCrashDump(reason);
-    TEST_ASSERT_EQUAL_STRING("Stored core dump: unsupported", ResetDiagnostics::dump);
+    fakeResetReason = reason;
+    ResetDiagnostics::setupCrashReport();
+    char report[96];
+    snprintf(report, sizeof(report), "Reset reason: %s\nStored core dump: unsupported",
+             ResetDiagnostics::resetReasonName(reason));
+    TEST_ASSERT_EQUAL_STRING(report, ResetDiagnostics::dump);
   }
   sendHello(expected, 19, 'f', 2048, RF_SA818_VHF, 134.0f, 174.0f, 0, state, "radio");
   sendKv4pVendorFrame(expected, 0x11, (const uint8_t *)ResetDiagnostics::dump, strlen(ResetDiagnostics::dump));
@@ -587,9 +593,11 @@ void test_stored_backtrace_caps_depth_and_keeps_corruption_flag() {
   uint32_t addresses[17] = {};
   addresses[15] = 0x400abcde;
   addresses[16] = 0xdeadbeef;
-  strcpy(ResetDiagnostics::dump, "Stored core dump: task=loopTask");
+  strcpy(ResetDiagnostics::dump, "Reset reason: Interrupt watchdog\n"
+         "Stored core dump: task=0123456789abcdef pc=0xffffffff cause=4294967295 "
+         "vaddr=0xffffffff ELF SHA256=0123456789abcdef");
   ResetDiagnostics::appendBacktrace(addresses, 17, true);
-  TEST_ASSERT_NOT_NULL(strstr(ResetDiagnostics::dump, "loopTask\nStored backtrace (corrupted)"));
+  TEST_ASSERT_NOT_NULL(strstr(ResetDiagnostics::dump, "0123456789abcdef\nStored backtrace (corrupted)"));
   TEST_ASSERT_NOT_NULL(strstr(ResetDiagnostics::dump, "0x400abcde"));
   TEST_ASSERT_NULL(strstr(ResetDiagnostics::dump, "0xdeadbeef"));
   ResetDiagnostics::dump[0] = '\0';

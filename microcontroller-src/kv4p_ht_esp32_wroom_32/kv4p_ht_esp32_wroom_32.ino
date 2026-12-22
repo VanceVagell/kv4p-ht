@@ -344,6 +344,7 @@ void setup() {
   // Communication with DRA818V radio module via GPIO pins
   Serial2.begin(9600, SERIAL_8N1, hw.pins.pinRfModuleRxd, hw.pins.pinRfModuleTxd);
   //
+  ResetDiagnostics::setupCrashReport();
   debugSetup();
   // Begin in STOPPED mode
   squelched = true;

@@ -124,7 +124,8 @@ each USB, BLE or SPP session receives one `COMMAND_DEBUG_CRASHDUMP` frame
 immediately after HELLO. Android logs it at Error level under the `firmware`
 tag. Use `adb logcat -s firmware:E` to filter out informational messages.
 
-The report describes the stored dump or explains why it is unavailable.
+The first line repeats the current reset reason. The next line describes
+the stored dump or explains why it is unavailable.
 The dump can belong to an earlier boot or firmware version. Reading it leaves
 it intact. A corrupted backtrace may contain unreliable addresses.
 

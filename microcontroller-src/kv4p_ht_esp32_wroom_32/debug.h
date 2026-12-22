@@ -113,9 +113,7 @@ void printHardwareConfig() {
 }
 
 void printEnvironment() {
-  const esp_reset_reason_t reason = esp_reset_reason();
-  debug_log_printf(COMMAND_DEBUG_INFO, "Reset reason: %s", ResetDiagnostics::resetReasonName(reason));
-  ResetDiagnostics::captureCrashDump(reason);
+  debug_log_printf(COMMAND_DEBUG_INFO, "Reset reason: %s", ResetDiagnostics::resetReason);
 #ifndef RELEASE
   _LOGI("---");
   _LOGI("Heap Size: %d", ESP.getHeapSize());
