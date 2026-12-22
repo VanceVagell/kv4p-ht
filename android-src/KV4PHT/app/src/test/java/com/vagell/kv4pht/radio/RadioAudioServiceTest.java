@@ -30,6 +30,8 @@ import io.github.dkaukov.aprs.parser.APRSPacket;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -49,6 +51,7 @@ import org.robolectric.shadows.AudioDeviceInfoBuilder;
 import org.robolectric.shadows.ShadowAudioManager;
 import org.robolectric.shadows.ShadowAudioTrack;
 import org.robolectric.shadows.ShadowBluetoothAdapter;
+import org.robolectric.shadows.ShadowLog;
 import org.robolectric.Shadows;
 import org.robolectric.util.ReflectionHelpers;
 
@@ -64,6 +67,20 @@ public class RadioAudioServiceTest {
         Shadows.shadowOf((Application) service.getApplicationContext())
                 .grantPermissions(Manifest.permission.RECORD_AUDIO, Manifest.permission.BLUETOOTH_CONNECT);
         selectBand(Protocol.RfModuleType.RF_SA818_VHF, 134f, 174f);
+    }
+
+    @Test public void crashDumpIsLoggedAsFirmwareError() throws Exception {
+        String report = "Stored core dump: task=loopTask\nStored backtrace: 0x40083805";
+        byte[] bytes = report.getBytes(StandardCharsets.UTF_8);
+        ShadowLog.clear();
+        invokeService("handleParsedCommand",
+                new Class<?>[]{Protocol.RcvCommand.class, ByteBuffer.class, int.class, int.class},
+                Protocol.RcvCommand.COMMAND_DEBUG_CRASHDUMP, ByteBuffer.wrap(bytes), 0, bytes.length);
+
+        List<ShadowLog.LogItem> logs = ShadowLog.getLogsForTag("firmware");
+        assertEquals(1, logs.size());
+        assertEquals(android.util.Log.ERROR, logs.get(0).type);
+        assertEquals(report, logs.get(0).msg);
     }
 
     @Test public void nvsStatusComesFromHelloFeatureBits() {

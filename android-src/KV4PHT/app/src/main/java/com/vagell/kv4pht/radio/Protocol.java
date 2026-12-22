@@ -86,7 +86,8 @@ public final class Protocol {
         COMMAND_RX_AUDIO(0x0C),         // [COMMAND_RX_AUDIO(int8_t[])]
         COMMAND_WINDOW_UPDATE(0x09),    // [COMMAND_WINDOW_UPDATE()]
         COMMAND_DEVICE_STATE(0x0B),
-        COMMAND_RX_DIGITAL(0x0E);
+        COMMAND_RX_DIGITAL(0x0E),
+        COMMAND_DEBUG_CRASHDUMP(0x11);  // Stored crash summary (UTF-8)
         private static final RcvCommand[] VALUES = values();
         private final int value;
         RcvCommand(int value) {

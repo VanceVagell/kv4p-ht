@@ -3157,6 +3157,7 @@ public class RadioAudioService extends Service {
                 Log.d(FIRMWARE_TAG, firmwareString(param, offset, len));
                 break;
 
+            case COMMAND_DEBUG_CRASHDUMP:
             case COMMAND_DEBUG_ERROR:
                 Log.e(FIRMWARE_TAG, firmwareString(param, offset, len));
                 break;

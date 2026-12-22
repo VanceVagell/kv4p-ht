@@ -17,6 +17,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 #include <Arduino.h>
+#include <initializer_list>
 #include <unity.h>
 
 #include "ax25TxScheduler.h"
@@ -548,6 +549,52 @@ void test_send_hello_appends_length_prefixed_device_name() {
                                 nameLen);
 }
 
+void test_normal_reset_suppresses_stored_dump() {
+  FakeStream expected, actual;
+  ProtocolSession session = {&actual, true, 0, 2048};
+  DeviceState state = {};
+  for (auto reason : {ESP_RST_POWERON, ESP_RST_EXT, ESP_RST_SW, ESP_RST_DEEPSLEEP,
+                      ESP_RST_BROWNOUT, ESP_RST_SDIO, ESP_RST_UNKNOWN}) {
+    strcpy(ResetDiagnostics::dump, "Old crash");
+    ResetDiagnostics::captureCrashDump(reason);
+    TEST_ASSERT_EQUAL_STRING("", ResetDiagnostics::dump);
+  }
+  sendHello(expected, 19, 'f', 2048, RF_SA818_VHF, 134.0f, 174.0f, 0, state, "radio");
+  sendHello(session, 19, 'f', RF_SA818_VHF, 134.0f, 174.0f, 0, state, "radio");
+  TEST_ASSERT_EQUAL(expected.writtenLen(), actual.writtenLen());
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(expected.written(), actual.written(), expected.writtenLen());
+}
+
+void test_session_hello_replays_one_crash_report_after_panic_or_watchdog() {
+  FakeStream expected, first, second;
+  DeviceState state = {};
+  for (auto reason : {ESP_RST_PANIC, ESP_RST_INT_WDT, ESP_RST_TASK_WDT, ESP_RST_WDT}) {
+    ResetDiagnostics::captureCrashDump(reason);
+    TEST_ASSERT_EQUAL_STRING("Stored core dump: unsupported", ResetDiagnostics::dump);
+  }
+  sendHello(expected, 19, 'f', 2048, RF_SA818_VHF, 134.0f, 174.0f, 0, state, "radio");
+  sendKv4pVendorFrame(expected, 0x11, (const uint8_t *)ResetDiagnostics::dump, strlen(ResetDiagnostics::dump));
+  for (FakeStream *out : {&first, &second}) {
+    ProtocolSession session = {out, true, 0, 2048};
+    sendHello(session, 19, 'f', RF_SA818_VHF, 134.0f, 174.0f, 0, state, "radio");
+    TEST_ASSERT_EQUAL(expected.writtenLen(), out->writtenLen());
+    TEST_ASSERT_EQUAL_UINT8_ARRAY(expected.written(), out->written(), expected.writtenLen());
+  }
+  ResetDiagnostics::dump[0] = '\0';
+}
+
+void test_stored_backtrace_caps_depth_and_keeps_corruption_flag() {
+  uint32_t addresses[17] = {};
+  addresses[15] = 0x400abcde;
+  addresses[16] = 0xdeadbeef;
+  strcpy(ResetDiagnostics::dump, "Stored core dump: task=loopTask");
+  ResetDiagnostics::appendBacktrace(addresses, 17, true);
+  TEST_ASSERT_NOT_NULL(strstr(ResetDiagnostics::dump, "loopTask\nStored backtrace (corrupted)"));
+  TEST_ASSERT_NOT_NULL(strstr(ResetDiagnostics::dump, "0x400abcde"));
+  TEST_ASSERT_NULL(strstr(ResetDiagnostics::dump, "0xdeadbeef"));
+  ResetDiagnostics::dump[0] = '\0';
+}
+
 void test_send_hello_truncates_long_device_name() {
   FakeStream stream;
   DeviceState state = {};
@@ -667,6 +714,9 @@ static int runKissProtocolTests() {
   RUN_TEST(test_send_kv4p_vendor_frame_escapes_payload);
   RUN_TEST(test_nvs_status_feature_bits_report_presence_and_missing_state);
   RUN_TEST(test_send_hello_appends_length_prefixed_device_name);
+  RUN_TEST(test_normal_reset_suppresses_stored_dump);
+  RUN_TEST(test_session_hello_replays_one_crash_report_after_panic_or_watchdog);
+  RUN_TEST(test_stored_backtrace_caps_depth_and_keeps_corruption_flag);
   RUN_TEST(test_send_hello_truncates_long_device_name);
   RUN_TEST(test_send_audio_routes_only_to_rx_audio_open_sessions);
   RUN_TEST(test_global_freedv_mode_selects_digital_routing);

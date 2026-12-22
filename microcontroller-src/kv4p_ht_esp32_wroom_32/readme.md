@@ -144,6 +144,7 @@ Audio command ID `0x07` was used by the historical Opus voice stream. Current fi
 | `0x09`       | `COMMAND_WINDOW_UPDATE` | Updates available receive window            |
 | `0x0B`       | `COMMAND_DEVICE_STATE`  | Applied radio/control state snapshot         |
 | `0x0E`       | `COMMAND_RX_DIGITAL`    | Sends one demodulated 7-byte Codec2 1300 frame |
+| `0x11`       | `COMMAND_DEBUG_CRASHDUMP` | UTF-8 stored crash summary or availability status after HELLO, only on panic or watchdog resets |
 
 ## Command Parameters
 

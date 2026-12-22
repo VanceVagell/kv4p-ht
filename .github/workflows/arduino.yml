@@ -36,10 +36,13 @@ jobs:
         run: pio test -v
         working-directory: microcontroller-src
 
-      - name: Upload firmware binaries
+      - name: Upload firmware binaries and symbols
         uses: actions/upload-artifact@v7
         with:
           name: firmware-binaries
           path: |
             microcontroller-src/.pio/build/esp32dev/firmware.bin
-            microcontroller-src/.pio/build/esp32dev-release/firmware.bin        
+            microcontroller-src/.pio/build/esp32dev/firmware.elf
+            microcontroller-src/.pio/build/esp32dev-release/firmware.bin
+            microcontroller-src/.pio/build/esp32dev-release/firmware.elf
+          if-no-files-found: error
