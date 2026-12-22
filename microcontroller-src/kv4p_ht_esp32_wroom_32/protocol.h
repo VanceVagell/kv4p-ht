@@ -21,6 +21,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #include <string.h>
 #include <type_traits>
 #include "globals.h"
+#include "resetDiagnostics.h"
 
 #define REQUIRE_TRIVIALLY_COPYABLE(T) static_assert(std::is_trivially_copyable<T>::value, #T " must be trivially copyable!")
 
@@ -64,6 +65,7 @@ enum SndCommand {
   COMMAND_WINDOW_UPDATE  = 0x09,
   COMMAND_DEVICE_STATE   = 0x0B, // [COMMAND_DEVICE_STATE(DeviceState)]
   COMMAND_RX_DIGITAL     = 0x0E, // [COMMAND_RX_DIGITAL(7-byte Codec2 1300 frame)]
+  COMMAND_DEBUG_CRASHDUMP = 0x11, // Stored crash summary (UTF-8)
 };
 
 // COMMAND_HELLO parameters: Version + initial DeviceState + device name
@@ -381,6 +383,10 @@ void inline sendHello(Stream &out, uint16_t ver, char radioModuleStatus, size_t 
 
 void inline sendHello(ProtocolSession &session, uint16_t ver, char radioModuleStatus, RfModuleType rfModuleType, float minRadioFreq, float maxRadioFreq, uint8_t features, const DeviceState &deviceState, const char *name) {
   sendHello(*session.stream, ver, radioModuleStatus, session.windowSize, rfModuleType, minRadioFreq, maxRadioFreq, features, deviceState, name);
+  if (ResetDiagnostics::dump[0]) {
+    sendKv4pVendorFrame(*session.stream, COMMAND_DEBUG_CRASHDUMP,
+                        (const uint8_t *)ResetDiagnostics::dump, strlen(ResetDiagnostics::dump));
+  }
 }
 
 void inline sendDeviceState(Stream &out, const DeviceState &state) {

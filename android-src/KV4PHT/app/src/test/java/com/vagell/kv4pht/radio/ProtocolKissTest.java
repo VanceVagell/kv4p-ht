@@ -375,6 +375,18 @@ public class ProtocolKissTest {
     }
 
     @Test
+    public void parserDeliversCrashDumpAsOneMessage() {
+        byte[] report = "Stored core dump: task=loopTask\nStored backtrace: 0x40083805"
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        newParser().processBytes(buildKissFrame(
+                Protocol.KISS_CMD_SETHARDWARE, buildKv4pVendorPayload(0x11, report)));
+
+        assertEquals(1, commandCallCount);
+        assertEquals(Protocol.RcvCommand.COMMAND_DEBUG_CRASHDUMP, command);
+        assertArrayEquals(report, payload);
+    }
+
+    @Test
     public void parserValidatesVendorPrefixAndVersion() {
         Protocol.KissParser parser = newParser();
         parser.processBytes(buildKissFrame(

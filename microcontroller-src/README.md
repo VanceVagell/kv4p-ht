@@ -10,6 +10,7 @@
    - [Building the Project (PlatformIO)](#building-the-project-platformio)
    - [Uploading to the ESP32 (PlatformIO)](#uploading-to-the-esp32-platformio)
    - [PlatformIO Specific Notes](#platformio-specific-notes)
+   - [Reset and crash diagnostics](#reset-and-crash-diagnostics)
 - [Option 2: Arduino IDE](#option-2-arduino-ide)
    - [Install Arduino IDE](#install-arduino-ide)
    - [Install ESP32 Board Support](#install-esp32-board-support)
@@ -111,6 +112,37 @@ You can use either Platform IO or Arduino IDE as your build environment.
    - **Workflow Suggestion:**
       - When working locally in PlatformIO, perform the rename to benefit from IntelliSense.
       - Before committing changes, revert the file extension back to `.ino` to maintain Arduino IDE compatibility.
+
+### Reset and crash diagnostics
+
+Run `adb logcat -s firmware:I` before connecting Android. Both debug and release
+firmware send the reset reason as a `COMMAND_DEBUG_INFO` frame during startup,
+before HELLO. A client connecting later may miss this message.
+
+Only panic and watchdog resets trigger a flash dump lookup. After these resets,
+each USB, BLE or SPP session receives one `COMMAND_DEBUG_CRASHDUMP` frame
+immediately after HELLO. Android logs it at Error level under the `firmware`
+tag. Use `adb logcat -s firmware:E` to filter out informational messages.
+
+The first line repeats the current reset reason. The next line describes
+the stored dump or explains why it is unavailable.
+The dump can belong to an earlier boot or firmware version. Reading it leaves
+it intact. A corrupted backtrace may contain unreliable addresses.
+
+1. Find the ELF packaged with the crashing binary. The `firmware-binaries`
+   artifact keeps separate `esp32dev` (debug) and `esp32dev-release` directories.
+   PR and nightly downloads use the same base name for the ELF and binary.
+2. Run `sha256sum firmware.elf` (macOS `shasum -a 256 firmware.elf`). Match the
+   beginning of the ELF hash to the stored `ELF SHA256` value (16 hex digits
+   with the pinned SDK). A rebuild of the same source may have a different hash.
+3. Substitute the matching ELF path and the reported `pc` and backtrace addresses
+   in this example. The tool prints function names and source lines. Optimized
+   builds can show multiple inlined calls per address.
+
+   ```sh
+   ~/.platformio/packages/toolchain-xtensa-esp32/bin/xtensa-esp32-elf-addr2line \
+     -a -f -C -i -p -e firmware.elf 0x400d1234 0x400d5678
+   ```
 
 ### Developer Build Options
 

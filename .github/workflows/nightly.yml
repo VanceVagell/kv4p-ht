@@ -119,7 +119,10 @@ jobs:
           install -m 0644 \
             microcontroller-src/.pio/build/esp32dev-release/firmware.bin \
             firmware-nightly.bin
-          sha256sum kv4p-ht-nightly.apk firmware-nightly.bin > SHA256SUMS
+          install -m 0644 \
+            microcontroller-src/.pio/build/esp32dev-release/firmware.elf \
+            firmware-nightly.elf
+          sha256sum kv4p-ht-nightly.apk firmware-nightly.bin firmware-nightly.elf > SHA256SUMS
 
       - name: Upload workflow artifact
         uses: actions/upload-artifact@v7
@@ -128,6 +131,7 @@ jobs:
           path: |
             kv4p-ht-nightly.apk
             firmware-nightly.bin
+            firmware-nightly.elf
             SHA256SUMS
           if-no-files-found: error
           retention-days: 30
@@ -187,6 +191,7 @@ jobs:
           gh release upload nightly \
             kv4p-ht-nightly.apk \
             firmware-nightly.bin \
+            firmware-nightly.elf \
             SHA256SUMS \
             --clobber
 
