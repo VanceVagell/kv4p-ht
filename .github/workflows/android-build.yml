@@ -98,9 +98,11 @@ jobs:
       - name: Bundle PR firmware with the Android app
         if: github.event_name == 'pull_request'
         run: |
+          # Replace the single versioned resource used by FirmwareUtils.
+          test -f app/src/main/res/raw/firmware_v*.bin
           install -m 0644 \
             ../../.pr-firmware/firmware.bin \
-            app/src/main/res/raw/firmware_v18.bin
+            app/src/main/res/raw/firmware_v*.bin
       - name: Gradle Check
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}  # Needed to get PR information, if any
@@ -116,6 +118,7 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
+          unzip -p app/build/outputs/apk/debug/app-debug.apk 'res/raw/firmware_v*.bin' | cmp - ../../.pr-firmware/firmware.bin
           mkdir -p ../../pr-dist
           install -m 0644 \
             app/build/outputs/apk/debug/app-debug.apk \
