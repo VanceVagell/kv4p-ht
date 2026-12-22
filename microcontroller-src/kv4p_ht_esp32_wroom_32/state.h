@@ -36,7 +36,6 @@ HostDesiredState desiredState = {
   .ctcss_rx = 0,
 };
 HostDesiredState appliedState = {};
-HostDesiredState persistedState = {};
 bool radioConfigApplied = false;
 bool filtersApplied = false;
 uint8_t lastDeviceStateError = DEVICE_STATE_ERROR_NONE;

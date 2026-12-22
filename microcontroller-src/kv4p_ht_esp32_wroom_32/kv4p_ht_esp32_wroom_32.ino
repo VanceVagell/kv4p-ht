@@ -33,6 +33,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #include "buttons.h"
 #include "utils.h"
 #include "board.h"
+#include "NvsRadioParams.h"
 
 const uint16_t FIRMWARE_VER = 19;
 
@@ -113,87 +114,6 @@ float clampModuleRadioFreq(float freq) {
 
 bool isModuleRadioFreq(float freq) {
   return freq >= moduleMinRadioFreq() && freq <= moduleMaxRadioFreq();
-}
-
-void loadPersistedRadioState() {
-  prefs.begin("radio", true);
-  uint16_t flags = desiredState.flags;
-  flags &= ~(HOST_STATE_RADIO_CONFIG_VALID | HOST_STATE_HIGH_POWER | HOST_STATE_RSSI_ENABLED | HOST_STATE_FILTER_PRE | HOST_STATE_FILTER_HIGH | HOST_STATE_FILTER_LOW | HOST_STATE_TX_ALLOWED);
-  flags |= HOST_STATE_RADIO_CONFIG_VALID;
-  desiredState.bw = prefs.getUChar("bw", 1);
-  desiredState.freq_tx = prefs.getFloat("freq_tx", moduleDefaultRadioFreq());
-  desiredState.freq_rx = prefs.getFloat("freq_rx", moduleDefaultRadioFreq());
-  desiredState.ctcss_tx = prefs.getUChar("ctcss_tx", 0);
-  desiredState.squelch = prefs.getUChar("squelch", 0);
-  desiredState.ctcss_rx = prefs.getUChar("ctcss_rx", 0);
-  desiredState.memoryId = prefs.getInt("memory_id", -1);
-  if (!isModuleRadioFreq(desiredState.freq_tx) || !isModuleRadioFreq(desiredState.freq_rx)) {
-    desiredState.freq_tx = clampModuleRadioFreq(desiredState.freq_tx);
-    desiredState.freq_rx = clampModuleRadioFreq(desiredState.freq_rx);
-    desiredState.memoryId = -1;
-  }
-  if (prefs.getBool("high", true)) {
-    flags |= HOST_STATE_HIGH_POWER;
-  }
-  if (prefs.getBool("rssi", true)) {
-    flags |= HOST_STATE_RSSI_ENABLED;
-  }
-  if (prefs.getBool("flt_pre", false)) {
-    flags |= HOST_STATE_FILTER_PRE;
-  }
-  if (prefs.getBool("flt_high", false)) {
-    flags |= HOST_STATE_FILTER_HIGH;
-  }
-  if (prefs.getBool("flt_low", false)) {
-    flags |= HOST_STATE_FILTER_LOW;
-  }
-  if (prefs.getBool("tx_allowed", false)) {
-    flags |= HOST_STATE_TX_ALLOWED;
-  }
-  desiredState.flags = flags;
-  softSquelchEffect.setDeadbandLevel(desiredState.squelch);
-  desiredState.sequence = 0;
-  desiredState.flags &= ~(HOST_STATE_PTT_REQUESTED | HOST_STATE_SESSION_FLAG_MASK);
-  appliedState.memoryId = desiredState.memoryId;
-  persistedState = desiredState;
-  prefs.end();
-}
-
-uint16_t persistedStateFlags(uint16_t flags) {
-  return flags & (HOST_STATE_RADIO_CONFIG_VALID | HOST_STATE_HIGH_POWER | HOST_STATE_RSSI_ENABLED | HOST_STATE_FILTER_PRE | HOST_STATE_FILTER_HIGH | HOST_STATE_FILTER_LOW | HOST_STATE_TX_ALLOWED);
-}
-
-bool persistedRadioStateMatchesDesired() {
-  return persistedState.bw == desiredState.bw
-    && persistedState.freq_tx == desiredState.freq_tx
-    && persistedState.freq_rx == desiredState.freq_rx
-    && persistedState.ctcss_tx == desiredState.ctcss_tx
-    && persistedState.squelch == desiredState.squelch
-    && persistedState.ctcss_rx == desiredState.ctcss_rx
-    && persistedState.memoryId == desiredState.memoryId
-    && persistedStateFlags(persistedState.flags) == persistedStateFlags(desiredState.flags);
-}
-
-void savePersistedRadioStateIfChanged() {
-  if (persistedRadioStateMatchesDesired()) {
-    return;
-  }
-  prefs.begin("radio", false);
-  prefs.putUChar("bw", desiredState.bw);
-  prefs.putFloat("freq_tx", desiredState.freq_tx);
-  prefs.putFloat("freq_rx", desiredState.freq_rx);
-  prefs.putUChar("ctcss_tx", desiredState.ctcss_tx);
-  prefs.putUChar("squelch", desiredState.squelch);
-  prefs.putUChar("ctcss_rx", desiredState.ctcss_rx);
-  prefs.putInt("memory_id", desiredState.memoryId);
-  prefs.putBool("high", (desiredState.flags & HOST_STATE_HIGH_POWER) != 0);
-  prefs.putBool("rssi", (desiredState.flags & HOST_STATE_RSSI_ENABLED) != 0);
-  prefs.putBool("flt_pre", (desiredState.flags & HOST_STATE_FILTER_PRE) != 0);
-  prefs.putBool("flt_high", (desiredState.flags & HOST_STATE_FILTER_HIGH) != 0);
-  prefs.putBool("flt_low", (desiredState.flags & HOST_STATE_FILTER_LOW) != 0);
-  prefs.putBool("tx_allowed", (desiredState.flags & HOST_STATE_TX_ALLOWED) != 0);
-  prefs.end();
-  persistedState = desiredState;
 }
 
 uint8_t getFirmwareFeatures() {
@@ -335,7 +255,6 @@ void reconcileDesiredState(bool sendReport = true) {
   if (radioConfigReady()) {
     appliedState.sequence = desiredState.sequence;
     lastDeviceStateError = DEVICE_STATE_ERROR_NONE;
-    savePersistedRadioStateIfChanged();
   }
   if (sendReport) {
     markDeviceStateDirty();
@@ -387,7 +306,9 @@ void setup() {
   pinMode(hw.pins.pinPd, OUTPUT);
   digitalWrite(hw.pins.pinPd, HIGH);
   const uint32_t radioPdRaisedAt = millis();
-  loadPersistedRadioState();
+  nvsRadioParamsSetup();
+  softSquelchEffect.setDeadbandLevel(desiredState.squelch);
+  appliedState.memoryId = desiredState.memoryId;
   // Communication with Android via USB cable
   Serial.setRxBufferSize(USB_BUFFER_SIZE);
   Serial.setTxBufferSize(USB_BUFFER_SIZE);
@@ -848,4 +769,5 @@ void loop() {
   txAudioLoop();
   rssiLoop();
   deviceStateLoop();
+  nvsRadioParamsLoop();
 }
