@@ -18,6 +18,9 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #pragma once
 
 #include <Arduino.h>
+#ifndef RELEASE
+#include <esp_ota_ops.h>
+#endif
 #include "globals.h"
 #include "protocol.h"
 
@@ -119,7 +122,10 @@ void printEnvironment() {
   _LOGI("Heap Size: %d", ESP.getHeapSize());
   _LOGI("SDK Version: %s", ESP.getSdkVersion());
   _LOGI("CPU Freq: %d", ESP.getCpuFreqMHz());
-  _LOGI("Sketch MD5: %s", ESP.getSketchMD5().c_str());
+  // Use the embedded build ID so startup doesn't scan the entire sketch in flash.
+  char elfSha256[CONFIG_APP_RETRIEVE_LEN_ELF_SHA + 1];
+  esp_ota_get_app_elf_sha256(elfSha256, sizeof(elfSha256));
+  _LOGI("ELF SHA256: %s", elfSha256);
   _LOGI("Chip model: %s", ESP.getChipModel());
   _LOGI("PSRAM size: %d", ESP.getPsramSize());
   _LOGI("FLASH size: %d", ESP.getFlashChipSize());
