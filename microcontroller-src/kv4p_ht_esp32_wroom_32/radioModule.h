@@ -26,10 +26,10 @@ public:
 
   // Complete the module's boot commands before exposing it as ready. One PD
   // restart is attempted if any command fails; runtime tuning never cycles PD.
-  bool initialize(RfModuleType type, const InitSettings &settings,
-                  Progress progress = nullptr) {
+  bool initialize(RfModuleType type, const InitSettings &settings, Progress progress = nullptr) {
     initializing_ = true;
     bool ready = false;
+    digitalWrite(settings.pdPin, HIGH); delay(50);
     for (uint8_t attempt = 0; attempt < 2; ++attempt) {
       if (progress) progress();
       if (begin(type, 3, progress)) {

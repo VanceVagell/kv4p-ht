@@ -421,7 +421,6 @@ void setup() {
   }
   // Communication with DRA818V radio module via GPIO pins
   Serial2.begin(9600, SERIAL_8N1, hw.pins.pinRfModuleRxd, hw.pins.pinRfModuleTxd);
-  Serial2.setTimeout(10);  // Very short so we don't tie up rx audio while reading from radio module (responses are tiny so this is ok)
   //
   debugSetup();
   // Begin in STOPPED mode
@@ -461,11 +460,14 @@ void initRadio(bool isHigh) {
   }
   radioModuleStatus = RADIO_MODULE_NOT_FOUND;
   RadioModule::InitSettings settings = {
-    hw.volume, desiredState.bw, desiredState.freq_tx, desiredState.freq_rx,
-    desiredState.ctcss_tx, hw.pins.pinPd,
+    hw.volume, 
+    desiredState.bw, 
+    desiredState.freq_tx, 
+    desiredState.freq_rx,
+    desiredState.ctcss_tx, 
+    hw.pins.pinPd,
   };
-  if (radio.initialize(hw.rfModuleType, settings,
-                       [] { esp_task_wdt_reset(); })) {
+  if (radio.initialize(hw.rfModuleType, settings, [] { esp_task_wdt_reset(); })) {
     applyRadioGroup(desiredState);
     radioModuleStatus = RADIO_MODULE_FOUND;
   } else {

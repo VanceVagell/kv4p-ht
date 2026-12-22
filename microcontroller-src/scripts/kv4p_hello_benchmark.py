@@ -41,7 +41,7 @@ def main():
     parser.add_argument("--port", required=True)
     parser.add_argument("--csv", required=True)
     parser.add_argument("--attempts", type=int, default=100)
-    parser.add_argument("--timeout", type=float, default=15.0)
+    parser.add_argument("--timeout", type=float, default=30.0)
     args = parser.parse_args()
 
     port = serial.Serial(port=None, baudrate=115200, timeout=0.05)
