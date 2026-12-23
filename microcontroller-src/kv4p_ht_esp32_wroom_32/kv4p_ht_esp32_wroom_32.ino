@@ -124,7 +124,6 @@ uint8_t getFirmwareFeatures() {
     | (hw.features.hasPhysPTT ? FEATURE_HAS_PHY_PTT : 0)
     | FEATURE_HAS_ESP32_AFSK
     | FEATURE_HAS_FREEDV_2400B
-    | FEATURE_HOST_HW_CONFIG
     | nvsStatusFeatureBits(hwConfigMissingAtBoot);
 }
 

@@ -99,7 +99,6 @@ public class RadioAudioServiceTest {
     @Test public void hardwareConfigWriteRejectsAChangedRadioOnTheSameUsbPort() {
         List<byte[]> frames = new ArrayList<>();
         ReflectionHelpers.setField(service, "hostToEsp32", new Protocol.Sender(frames::add, false));
-        ReflectionHelpers.setField(service, "hostHwConfigSupported", true);
         Map<String, FirmwareStatus> statuses = ReflectionHelpers.getField(service, "firmwareStatusByDevice");
         statuses.put("same-port", FirmwareStatus.OK);
         setActiveTransport(readyTransport("same-port"));

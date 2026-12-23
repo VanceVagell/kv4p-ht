@@ -236,7 +236,6 @@ public class RadioAudioService extends Service {
     private String usbPermissionDeniedDeviceId;
     @Getter
     private Protocol.Sender hostToEsp32;
-    private volatile boolean hostHwConfigSupported;
     @Getter
     private final RadioModuleController radioModule = new RadioModuleController();
     private final KissParser esp32DataStreamParser = new KissParser(this::handleParsedCommand, this::handleEsp32Ax25Packet);
@@ -2800,13 +2799,11 @@ public class RadioAudioService extends Service {
     }
 
     private void clearRadioTypeAndLimits() {
-        hostHwConfigSupported = false;
         radioModule.clearFirmwareVersion();
         callbacks.setRadioType(RadioModuleType.UNKNOWN);
     }
 
     public void handleHello(Protocol.Hello hello) {
-        hostHwConfigSupported = hello.getVersion().isHasHostHwConfig();
         radioModule.seedFirmwareVersion(hello.getVersion());
         markActiveFirmwareStatus(FirmwareStatus.OK);
         callbacks.setRadioType(getRadioType());
@@ -3226,7 +3223,7 @@ public class RadioAudioService extends Service {
 
     private boolean canWriteNvsConfig(RadioTransport transport) {
         return transport != null && transport.isReady() && hostToEsp32 != null
-                && hostHwConfigSupported && firmwareStatus(transport.getDeviceId()) == FirmwareStatus.OK;
+                && firmwareStatus(transport.getDeviceId()) == FirmwareStatus.OK;
     }
 
     public FirmwareStatus getFirmwareStatus() {

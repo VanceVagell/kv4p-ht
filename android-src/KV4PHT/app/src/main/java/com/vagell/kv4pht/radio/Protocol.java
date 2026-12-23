@@ -34,7 +34,6 @@ public final class Protocol {
     static final int HELLO_MAX_NAME_LEN = 24;
     static final int FEATURE_HAS_NVS_STATUS = 1 << 5;
     static final int FEATURE_NVS_MISSING = 1 << 6;
-    static final int FEATURE_HOST_HW_CONFIG = 1 << 4;
 
     // KV4P KISS transport. Standard KISS DATA frames carry AX.25 packets.
     // kv4p-specific commands are carried in KISS SETHARDWARE vendor frames:
@@ -397,7 +396,6 @@ public final class Protocol {
         private final boolean hasHl;
         private final boolean hasPhysPtt;
         private final boolean hasFreeDv2400b;
-        private final boolean hasHostHwConfig;
         private final boolean hasNvsStatus;
         private final boolean nvsMissing;
 
@@ -417,7 +415,6 @@ public final class Protocol {
                         .hasHl((features & 0x01) != 0)
                         .hasPhysPtt((features & 0x02) != 0)
                         .hasFreeDv2400b((features & 0x08) != 0)
-                        .hasHostHwConfig((features & FEATURE_HOST_HW_CONFIG) != 0)
                         .hasNvsStatus((features & FEATURE_HAS_NVS_STATUS) != 0)
                         .nvsMissing((features & FEATURE_NVS_MISSING) != 0)
                         .build();

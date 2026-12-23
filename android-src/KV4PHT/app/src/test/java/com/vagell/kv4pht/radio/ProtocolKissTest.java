@@ -532,7 +532,7 @@ public class ProtocolKissTest {
         versionPayload.put((byte) 1);
         versionPayload.putFloat(400.0f);
         versionPayload.putFloat(480.0f);
-        versionPayload.put((byte) 0x7B);
+        versionPayload.put((byte) 0x6B);
 
         java.util.Optional<Protocol.FirmwareVersion> parsed = Protocol.FirmwareVersion.from(versionPayload, 0, versionPayload.array().length);
 
@@ -545,7 +545,6 @@ public class ProtocolKissTest {
         assertTrue(parsed.get().isHasHl());
         assertTrue(parsed.get().isHasPhysPtt());
         assertTrue(parsed.get().isHasFreeDv2400b());
-        assertTrue(parsed.get().isHasHostHwConfig());
         assertTrue(parsed.get().isHasNvsStatus());
         assertTrue(parsed.get().isNvsMissing());
     }
