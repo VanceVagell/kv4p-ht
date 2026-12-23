@@ -299,6 +299,7 @@ void setMode(Mode newMode) {
 
 void setup() {
   boardSetup();
+  uint32_t radioPdRaisedAt = 0;
   if (!hwConfigMissingAtBoot) {
     // Configure radio control pins before powering up the module.
     pinMode(hw.pins.pinPtt, OUTPUT);
@@ -310,11 +311,11 @@ void setup() {
     }
     pinMode(hw.pins.pinPd, OUTPUT);
     digitalWrite(hw.pins.pinPd, HIGH);
+    radioPdRaisedAt = millis();
     nvsRadioParamsSetup();
     softSquelchEffect.setDeadbandLevel(desiredState.squelch);
     appliedState.memoryId = desiredState.memoryId;
   }
-  const uint32_t radioPdRaisedAt = millis();
   // Communication with Android via USB cable
   Serial.setRxBufferSize(USB_BUFFER_SIZE);
   Serial.setTxBufferSize(USB_BUFFER_SIZE);
