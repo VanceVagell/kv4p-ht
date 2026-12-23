@@ -148,6 +148,15 @@ Audio command ID `0x07` was used by the historical Opus voice stream. Current fi
 
 ## Command Parameters
 
+### `COMMAND_HOST_TX_AUDIO` Parameters
+
+The payload supports 1 to 16 consecutive 128-byte IMA ADPCM blocks (up to 2,048 bytes).
+If the payload is empty or its length is not a multiple of 128 bytes, the firmware
+silently discards the entire batch without resetting the TX audio watchdog.
+
+For BLE TX audio, the Android app batches up to three blocks per command to reduce
+the number of BLE writes.
+
 ### `COMMAND_HELLO` Parameters
 
 ```c

@@ -1004,7 +1004,7 @@ public class RadioAudioServiceTest {
         }
     }
 
-    @Test public void largeBleMtuBatchesTwoVoiceBlocksAndSmallMtuUsesSingleBlocks() throws Exception {
+    @Test public void bleVoiceBatchesThreeTwoOrOneBlockAsPayloadShrinks() throws Exception {
         List<byte[]> frames = new ArrayList<>();
         Field sender = RadioAudioService.class.getDeclaredField("hostToEsp32");
         sender.setAccessible(true);
@@ -1012,23 +1012,31 @@ public class RadioAudioServiceTest {
         BleKissRadioTransport ble = new BleKissRadioTransport(service, new Handler(Looper.getMainLooper()));
         Field payloadSize = BleKissRadioTransport.class.getDeclaredField("attPayloadSize");
         payloadSize.setAccessible(true);
-        payloadSize.setInt(ble, 514);
+        payloadSize.setInt(ble, 512);
         setActiveTransport(ble);
         short[] samples = new short[RadioAudioService.AUDIO_FRAME_SAMPLES];
 
         service.sendAudioToESP32(samples, false);
         assertEquals(0, frames.size());
         service.sendAudioToESP32(samples, false);
+        assertEquals(0, frames.size());
+        service.sendAudioToESP32(samples, false);
         assertEquals(1, frames.size());
-        assertEquals(RadioAudioService.AUDIO_FRAME_BYTES * 2 + 9, frames.get(0).length);
+        assertEquals(RadioAudioService.AUDIO_FRAME_BYTES * 3 + 9, frames.get(0).length);
+
+        payloadSize.setInt(ble, 300);
+        service.sendAudioToESP32(samples, false);
+        assertEquals(1, frames.size());
+        service.sendAudioToESP32(samples, false);
+        assertEquals(2, frames.size());
+        assertEquals(RadioAudioService.AUDIO_FRAME_BYTES * 2 + 9, frames.get(1).length);
 
         service.sendAudioToESP32(samples, false);
-        assertEquals(1, frames.size());
         payloadSize.setInt(ble, 244);
         service.sendAudioToESP32(samples, false);
-        assertEquals(3, frames.size());
-        assertEquals(RadioAudioService.AUDIO_FRAME_BYTES + 9, frames.get(1).length);
+        assertEquals(4, frames.size());
         assertEquals(RadioAudioService.AUDIO_FRAME_BYTES + 9, frames.get(2).length);
+        assertEquals(RadioAudioService.AUDIO_FRAME_BYTES + 9, frames.get(3).length);
     }
 
     @Test public void bleCaptureSkipsConfiguredInitialReadsWithoutChangingOtherTransports()

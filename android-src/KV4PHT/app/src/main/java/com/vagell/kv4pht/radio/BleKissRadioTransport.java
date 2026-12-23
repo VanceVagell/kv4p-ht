@@ -34,7 +34,10 @@ final class BleKissRadioTransport implements RadioTransport {
     private static final UUID RX_CHAR_UUID = UUID.fromString("00000003-ba2a-46c9-ae49-01b0961f68bb");
     private static final UUID CCCD_UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb");
     private static final int REQUESTED_MTU = 517;
-    private static final int MIN_BATCHED_AUDIO_PAYLOAD = 300;
+    static final int MAX_TX_AUDIO_FRAMES = 3;
+    // Allow headroom for KISS framing and escaping per 128-byte ADPCM block.
+    // Unusually escape-heavy packets still split at the negotiated ATT limit.
+    private static final int ATT_BYTES_PER_AUDIO_FRAME = 150;
     private static final int WRITE_RETRY_DELAY_MS = 8;
 
     private final Context context;
@@ -131,8 +134,8 @@ final class BleKissRadioTransport implements RadioTransport {
         return ready && gatt != null && txCharacteristic != null;
     }
 
-    boolean supportsBatchedTxAudio() {
-        return attPayloadSize >= MIN_BATCHED_AUDIO_PAYLOAD;
+    int txAudioBatchSize() {
+        return Math.max(1, Math.min(MAX_TX_AUDIO_FRAMES, attPayloadSize / ATT_BYTES_PER_AUDIO_FRAME));
     }
 
     @Override
