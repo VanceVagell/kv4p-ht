@@ -14,6 +14,8 @@ import java.util.concurrent.locks.ReentrantLock;
 import androidx.annotation.NonNull;
 
 import android.util.Log;
+import org.json.JSONException;
+import org.json.JSONObject;
 import lombok.Builder;
 import lombok.Data;
 import lombok.Getter;
@@ -61,13 +63,29 @@ public final class Protocol {
         return buffer.duplicate().order(ByteOrder.LITTLE_ENDIAN);
     }
 
+    private static byte jsonByte(JSONObject json, String key, int min, int max) throws JSONException {
+        int value = json.getInt(key);
+        if (value < min || value > max) {
+            throw new JSONException(key + " is outside the byte range");
+        }
+        return (byte) value;
+    }
+
+    private static byte jsonRfModuleType(JSONObject json) throws JSONException {
+        String value = json.getString("rfModuleType");
+        if ("vhf".equalsIgnoreCase(value)) return 0;
+        if ("uhf".equalsIgnoreCase(value)) return 1;
+        throw new JSONException("rfModuleType must be vhf or uhf");
+    }
+
     @Getter
     public enum SndCommand {
         COMMAND_SND_UNKNOWN(0x00),
         COMMAND_HOST_TX_AUDIO(0x0C), // [COMMAND_HOST_TX_AUDIO(byte[])]
         COMMAND_HOST_DESIRED_STATE(0x0D),
         COMMAND_HOST_TX_DIGITAL(0x0E),
-        COMMAND_HOST_TX_AX25(0x0F); // [float freqTx, uint8 bw, uint8 ctcssTx, AX.25 bytes]
+        COMMAND_HOST_TX_AX25(0x0F), // [float freqTx, uint8 bw, uint8 ctcssTx, AX.25 bytes]
+        COMMAND_HOST_HW_CONFIG(0x10);
         private final int value;
         SndCommand(int value) {
             this.value = value;
@@ -193,6 +211,92 @@ public final class Protocol {
         }
     }
 
+    @Value
+    @Builder
+    public static class RGBColor {
+        byte red;
+        byte green;
+        byte blue;
+
+        public static RGBColor fromHex(String color) throws JSONException {
+            if (color == null || !color.matches("#[0-9a-fA-F]{6}")) {
+                throw new JSONException("stoppedColor must be #RRGGBB");
+            }
+            int rgb = Integer.parseInt(color.substring(1), 16);
+            return RGBColor.builder()
+                    .red((byte) (rgb >> 16))
+                    .green((byte) (rgb >> 8))
+                    .blue((byte) rgb)
+                    .build();
+        }
+
+        void writeTo(ByteBuffer buffer) {
+            buffer.put(red).put(green).put(blue);
+        }
+    }
+
+    @Value
+    @Builder
+    public static class HardwareConfig {
+        static final int BYTE_LEN = 22;
+        byte pinSq;
+        byte pinRfModuleRxd;
+        byte pinRfModuleTxd;
+        byte pinAudioOut;
+        byte pinAudioIn;
+        byte pinPtt;
+        byte pinPd;
+        byte pinPttPhys1;
+        byte pinPttPhys2;
+        byte pinLed;
+        byte pinPixels;
+        byte pinHl;
+        float adcBias;
+        byte adcAttenuation;
+        byte volume;
+        RGBColor stoppedColor;
+        byte rfModuleType;
+
+        public static HardwareConfig fromJson(String json) throws JSONException {
+            return fromJson(new JSONObject(json));
+        }
+
+        public static HardwareConfig fromJson(JSONObject json) throws JSONException {
+            return HardwareConfig.builder()
+                    .pinSq(jsonByte(json, "pinSq", -128, 127))
+                    .pinRfModuleRxd(jsonByte(json, "pinRfModuleRxd", -128, 127))
+                    .pinRfModuleTxd(jsonByte(json, "pinRfModuleTxd", -128, 127))
+                    .pinAudioOut(jsonByte(json, "pinAudioOut", -128, 127))
+                    .pinAudioIn(jsonByte(json, "pinAudioIn", -128, 127))
+                    .pinPtt(jsonByte(json, "pinPtt", -128, 127))
+                    .pinPd(jsonByte(json, "pinPd", -128, 127))
+                    .pinPttPhys1(jsonByte(json, "pinPttPhys1", -128, 127))
+                    .pinPttPhys2(jsonByte(json, "pinPttPhys2", -128, 127))
+                    .pinLed(jsonByte(json, "pinLed", -128, 127))
+                    .pinPixels(jsonByte(json, "pinPixels", -128, 127))
+                    .pinHl(jsonByte(json, "pinHl", -128, 127))
+                    .adcBias((float) json.getDouble("adcBias"))
+                    .adcAttenuation(jsonByte(json, "adcAttenuation", 0, 255))
+                    .volume(jsonByte(json, "volume", 0, 255))
+                    .stoppedColor(RGBColor.fromHex(json.getString("stoppedColor")))
+                    .rfModuleType(jsonRfModuleType(json))
+                    .build();
+        }
+
+        public byte[] toBytes() {
+            if (stoppedColor == null) throw new IllegalStateException("stoppedColor is required");
+            ByteBuffer buffer = ByteBuffer.allocate(BYTE_LEN).order(ByteOrder.LITTLE_ENDIAN);
+            buffer.put(pinSq).put(pinRfModuleRxd).put(pinRfModuleTxd)
+                    .put(pinAudioOut).put(pinAudioIn).put(pinPtt).put(pinPd)
+                    .put(pinPttPhys1).put(pinPttPhys2).put(pinLed)
+                    .put(pinPixels).put(pinHl)
+                    .putFloat(adcBias).put(adcAttenuation).put(volume);
+            stoppedColor.writeTo(buffer);
+            buffer.put(rfModuleType);
+            return buffer.array();
+        }
+    }
+
     @Data
     @Builder
     public static class DeviceState {
@@ -240,7 +344,8 @@ public final class Protocol {
     @Getter
     public enum RfModuleType {
         RF_SA818_VHF(0),
-        RF_SA818_UHF(1);
+        RF_SA818_UHF(1),
+        RF_MODULE_UNKNOWN(0xFF);
         private final int value;
         RfModuleType(int value) {
             this.value = value;
@@ -293,6 +398,7 @@ public final class Protocol {
         private final boolean hasFreeDv2400b;
         private final boolean hasNvsStatus;
         private final boolean nvsMissing;
+
         public static Optional<FirmwareVersion> from(final ByteBuffer buffer, int offset, Integer len) {
             return Optional.ofNullable(buffer)
                 .filter(b -> len != null && len == BYTE_LEN && offset >= 0 && b.limit() >= offset + len)
@@ -417,6 +523,11 @@ public final class Protocol {
 
         public void txDigital(byte[] frame) {
             sendKv4pVendorFrame(SndCommand.COMMAND_HOST_TX_DIGITAL, frame, frame.length);
+        }
+
+        public void sendHardwareConfig(HardwareConfig config) {
+            byte[] payload = config.toBytes();
+            sendKv4pVendorFrame(SndCommand.COMMAND_HOST_HW_CONFIG, payload, payload.length);
         }
 
         public void txAx25(byte[] ax25Bytes) {

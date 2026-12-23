@@ -207,9 +207,13 @@
     </string-array>
     <string name="mhz">MHz</string>
     <string name="flash_firmware_title">Flash radio?</string>
-    <string name="flash_firmware_message">This will replace the firmware on your kv4p HT.</string>
+    <string name="flash_firmware_message">This will replace the firmware on your kv4p HT. A full erase also deletes its hardware configuration and saved radio settings; you will need to write NVS after flashing.</string>
+    <string name="flash_firmware_erase_option">Erase all flash before flashing</string>
+    <string name="firmware_flashed_after_erase">Firmware flashed. Reconnect to write NVS.</string>
+    <string name="erasing_flash_display">Erasing flash…</string>
     <string name="flash_firmware_button">Flash</string>
     <string name="firmware_flash_requires_usb">Connect the radio by USB to flash it</string>
+    <string name="firmware_flash_radio_changed">Radio changed. Select the radio and try flashing again.</string>
     <string name="aprs_message_not_accepted">APRS message was not accepted for transmission.</string>
     <string name="connect_radio">Connect radio</string>
     <string name="connect_radio_description">You can plug a kv4p HT radio into your phone via USB, or plug it into a power bank or charger to pair it via Bluetooth.</string>
@@ -231,13 +235,11 @@
     <string name="physical_button_open_sq">Open SQ</string>
     <string name="physical_button_beacon">Beacon</string>
 
-    <!-- Firmware and NVS configuration flashing -->
+    <!-- Firmware and NVS configuration -->
     <string name="update_now_action">Flash now</string>
     <string name="nvs_missing_snackbar">Radio configuration (NVS) missing</string>
-    <string name="nvs_setup_action">Flash</string>
-    <string name="nvs_missing_usb_required">Connect your radio by USB to flash its configuration (NVS).</string>
-    <string name="nvs_setup_description_missing">This radio is missing its configuration (NVS). Choose your PCB version and band so the configuration and firmware can be flashed.</string>
-    <string name="nvs_setup_description_outdated">This radio has incompatible firmware. Choose your PCB version and band so the configuration and firmware can be flashed.</string>
+    <string name="nvs_setup_action">Write NVS</string>
+    <string name="nvs_missing_usb_required">Connect to your radio to write its configuration (NVS).</string>
     <string name="pcb_version_label">PCB version</string>
     <string name="pcb_version_hint">Select PCB version...</string>
     <string name="pcb_version_v1x">Version 1.x</string>
@@ -247,13 +249,14 @@
     <string name="band_hint">Select VHF or UHF...</string>
     <string name="band_vhf_option">VHF (2m band)</string>
     <string name="band_uhf_option">UHF (70cm band)</string>
-     <string name="flash_firmware_and_nvs_button">Flash</string>
-    <string name="flash_firmware_and_nvs_title">Flash now?</string>
-    <string name="flash_firmware_and_nvs_message">This will replace the firmware and configuration on your kv4p HT. Make sure the selected PCB version and band match your radio.</string>
-    <string name="flash_firmware_and_nvs_confirm_button">Flash</string>
+    <string name="write_nvs_menu_item">Write NVS</string>
+    <string name="write_nvs_title">Write radio configuration</string>
+    <string name="write_nvs_message">Choose the PCB version and band that match your radio. The radio will restart after saving.</string>
+    <string name="write_nvs_button">Write NVS</string>
+    <string name="write_nvs_unavailable">Connect to a radio running the current firmware to write NVS.</string>
+    <string name="write_nvs_loading">Loading radio configurations…</string>
+    <string name="write_nvs_failed">Could not load the radio configuration.</string>
+    <string name="write_nvs_sent">NVS sent.</string>
     <string name="flashing_firmware_percent">Flashing %1$d%%</string>
-    <string name="updating_radio_percent">Flashing %1$d%%</string>
     <string name="firmware_flash_failed">Failed to update radio. If it keeps failing, use the web flasher at kv4p.com/firmware.html.</string>
-    <string name="successfully_updated_firmware_and_nvs">Successfully updated firmware and radio configuration</string>
-    <string name="flash_firmware_and_nvs_menu_message">This will replace the firmware and configuration on your kv4p HT. You\'ll choose your PCB version and band next.</string>
 </resources>

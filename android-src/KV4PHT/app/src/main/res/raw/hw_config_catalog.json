@@ -1,0 +1,73 @@
+{
+  "boards": [
+    {
+      "id": "v1x",
+      "labels": {"en": "Version 1.x", "zh-CN": "版本 1.x"},
+      "config": {
+        "pinSq": 32,
+        "pinRfModuleRxd": 16,
+        "pinRfModuleTxd": 17,
+        "pinAudioOut": 25,
+        "pinAudioIn": 34,
+        "pinPtt": 18,
+        "pinPd": 19,
+        "pinPttPhys1": 5,
+        "pinPttPhys2": 33,
+        "pinLed": 2,
+        "pinPixels": 13,
+        "pinHl": -1,
+        "adcBias": 1.75,
+        "adcAttenuation": 3,
+        "volume": 8,
+        "stoppedColor": "#002000",
+        "rfModuleType": "${rfModuleType:vhf,uhf}"
+      }
+    },
+    {
+      "id": "v2_0c",
+      "labels": {"en": "Version 2.0a, 2.0b, or 2.0c", "zh-CN": "版本 2.0a、2.0b 或 2.0c"},
+      "config": {
+        "pinSq": 4,
+        "pinRfModuleRxd": 16,
+        "pinRfModuleTxd": 17,
+        "pinAudioOut": 25,
+        "pinAudioIn": 34,
+        "pinPtt": 18,
+        "pinPd": 19,
+        "pinPttPhys1": 5,
+        "pinPttPhys2": 33,
+        "pinLed": 2,
+        "pinPixels": 13,
+        "pinHl": 23,
+        "adcBias": 0.0,
+        "adcAttenuation": 0,
+        "volume": 6,
+        "stoppedColor": "#200000",
+        "rfModuleType": "${rfModuleType:vhf,uhf}"
+      }
+    },
+    {
+      "id": "v2_0d",
+      "labels": {"en": "Version 2.0d, 2.0e, or 2.1x", "zh-CN": "版本 2.0d、2.0e 或 2.1x"},
+      "config": {
+        "pinSq": 4,
+        "pinRfModuleRxd": 16,
+        "pinRfModuleTxd": 17,
+        "pinAudioOut": 25,
+        "pinAudioIn": 34,
+        "pinPtt": 18,
+        "pinPd": 19,
+        "pinPttPhys1": 5,
+        "pinPttPhys2": 33,
+        "pinLed": 2,
+        "pinPixels": 13,
+        "pinHl": 23,
+        "adcBias": 1.75,
+        "adcAttenuation": 3,
+        "volume": 8,
+        "stoppedColor": "#000020",
+        "rfModuleType": "${rfModuleType:vhf,uhf}"
+      }
+    }
+  ]
+}
