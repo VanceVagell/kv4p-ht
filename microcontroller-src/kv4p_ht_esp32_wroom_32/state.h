@@ -29,7 +29,7 @@ HostDesiredState desiredState = {
   .sequence = 0,
   .memoryId = -1,
   .flags = HOST_STATE_HIGH_POWER | HOST_STATE_RSSI_ENABLED,
-  .bw = DRA818_25K,
+  .bw = 1,
   .freq_tx = 0.0f,
   .freq_rx = 0.0f,
   .ctcss_tx = 0,
@@ -37,7 +37,6 @@ HostDesiredState desiredState = {
   .ctcss_rx = 0,
 };
 HostDesiredState appliedState = {};
-HostDesiredState persistedState = {};
 bool radioConfigApplied = false;
 bool filtersApplied = false;
 uint8_t lastDeviceStateError = DEVICE_STATE_ERROR_NONE;

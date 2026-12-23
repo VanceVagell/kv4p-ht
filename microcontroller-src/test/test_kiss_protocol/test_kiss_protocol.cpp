@@ -17,6 +17,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 #include <Arduino.h>
+#include <initializer_list>
 #include <unity.h>
 
 #include "ax25TxScheduler.h"
@@ -293,6 +294,19 @@ void test_ax25_scheduler_retains_frequency_override_with_job() {
   TEST_ASSERT_FLOAT_WITHIN(0.001f, 146.520f, scheduler.head()->txOverride.freqTx);
 }
 
+void test_ax25_override_checks_applied_channel_during_pending_retune() {
+  Ax25TxScheduler scheduler;
+  const uint8_t frame[] = {0x11};
+  Ax25TxOverride txOverride = {.freqTx = 146.0f, .bw = 1, .ctcssTx = 0};
+  TEST_ASSERT_TRUE(scheduler.enqueue(frame, sizeof(frame), &txOverride));
+  const Ax25TxOverride &pending = scheduler.head()->txOverride;
+
+  // The host now desires 146 MHz, but the last acknowledged channel is 144 MHz.
+  TEST_ASSERT_FALSE(ax25OverrideMatchesChannel(pending, true, 1, 144.0f, 144.0f, 0));
+  TEST_ASSERT_TRUE(ax25OverrideMatchesChannel(pending, true, 1, 146.0f, 146.0f, 0));
+  TEST_ASSERT_FALSE(ax25OverrideMatchesChannel(pending, false, 1, 146.0f, 146.0f, 0));
+}
+
 void test_disallowed_standard_job_is_dropped_before_override() {
   Ax25TxScheduler scheduler;
   const uint8_t frame[] = {0x11};
@@ -535,6 +549,60 @@ void test_send_hello_appends_length_prefixed_device_name() {
                                 nameLen);
 }
 
+void test_normal_reset_suppresses_stored_dump() {
+  FakeStream expected, actual;
+  ProtocolSession session = {&actual, true, 0, 2048};
+  DeviceState state = {};
+  for (auto reason : {ESP_RST_POWERON, ESP_RST_EXT, ESP_RST_SW, ESP_RST_DEEPSLEEP,
+                      ESP_RST_BROWNOUT, ESP_RST_SDIO, ESP_RST_UNKNOWN}) {
+    strcpy(ResetDiagnostics::dump, "Old crash");
+    fakeResetReason = reason;
+    ResetDiagnostics::setupCrashReport();
+    TEST_ASSERT_EQUAL_STRING(ResetDiagnostics::resetReasonName(reason), ResetDiagnostics::resetReason);
+    TEST_ASSERT_EQUAL_STRING("", ResetDiagnostics::dump);
+  }
+  sendHello(expected, 19, 'f', 2048, RF_SA818_VHF, 134.0f, 174.0f, 0, state, "radio");
+  sendHello(session, 19, 'f', RF_SA818_VHF, 134.0f, 174.0f, 0, state, "radio");
+  TEST_ASSERT_EQUAL(expected.writtenLen(), actual.writtenLen());
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(expected.written(), actual.written(), expected.writtenLen());
+}
+
+void test_session_hello_replays_one_crash_report_after_panic_or_watchdog() {
+  FakeStream expected, first, second;
+  DeviceState state = {};
+  for (auto reason : {ESP_RST_PANIC, ESP_RST_INT_WDT, ESP_RST_TASK_WDT, ESP_RST_WDT}) {
+    fakeResetReason = reason;
+    ResetDiagnostics::setupCrashReport();
+    char report[96];
+    snprintf(report, sizeof(report), "Reset reason: %s\nStored core dump: unsupported",
+             ResetDiagnostics::resetReasonName(reason));
+    TEST_ASSERT_EQUAL_STRING(report, ResetDiagnostics::dump);
+  }
+  sendHello(expected, 19, 'f', 2048, RF_SA818_VHF, 134.0f, 174.0f, 0, state, "radio");
+  sendKv4pVendorFrame(expected, 0x11, (const uint8_t *)ResetDiagnostics::dump, strlen(ResetDiagnostics::dump));
+  for (FakeStream *out : {&first, &second}) {
+    ProtocolSession session = {out, true, 0, 2048};
+    sendHello(session, 19, 'f', RF_SA818_VHF, 134.0f, 174.0f, 0, state, "radio");
+    TEST_ASSERT_EQUAL(expected.writtenLen(), out->writtenLen());
+    TEST_ASSERT_EQUAL_UINT8_ARRAY(expected.written(), out->written(), expected.writtenLen());
+  }
+  ResetDiagnostics::dump[0] = '\0';
+}
+
+void test_stored_backtrace_caps_depth_and_keeps_corruption_flag() {
+  uint32_t addresses[17] = {};
+  addresses[15] = 0x400abcde;
+  addresses[16] = 0xdeadbeef;
+  strcpy(ResetDiagnostics::dump, "Reset reason: Interrupt watchdog\n"
+         "Stored core dump: task=0123456789abcdef pc=0xffffffff cause=4294967295 "
+         "vaddr=0xffffffff ELF SHA256=0123456789abcdef");
+  ResetDiagnostics::appendBacktrace(addresses, 17, true);
+  TEST_ASSERT_NOT_NULL(strstr(ResetDiagnostics::dump, "0123456789abcdef\nStored backtrace (corrupted)"));
+  TEST_ASSERT_NOT_NULL(strstr(ResetDiagnostics::dump, "0x400abcde"));
+  TEST_ASSERT_NULL(strstr(ResetDiagnostics::dump, "0xdeadbeef"));
+  ResetDiagnostics::dump[0] = '\0';
+}
+
 void test_send_hello_truncates_long_device_name() {
   FakeStream stream;
   DeviceState state = {};
@@ -638,6 +706,7 @@ static int runKissProtocolTests() {
   RUN_TEST(test_ax25_scheduler_does_not_restart_head_backoff_when_second_frame_arrives);
   RUN_TEST(test_ax25_scheduler_uses_kiss_txdelay_units);
   RUN_TEST(test_ax25_scheduler_retains_frequency_override_with_job);
+  RUN_TEST(test_ax25_override_checks_applied_channel_during_pending_retune);
   RUN_TEST(test_disallowed_standard_job_is_dropped_before_override);
   RUN_TEST(test_multiple_complete_frames_in_one_buffer);
   RUN_TEST(test_split_frame_across_loop_calls);
@@ -653,6 +722,9 @@ static int runKissProtocolTests() {
   RUN_TEST(test_send_kv4p_vendor_frame_escapes_payload);
   RUN_TEST(test_nvs_status_feature_bits_report_presence_and_missing_state);
   RUN_TEST(test_send_hello_appends_length_prefixed_device_name);
+  RUN_TEST(test_normal_reset_suppresses_stored_dump);
+  RUN_TEST(test_session_hello_replays_one_crash_report_after_panic_or_watchdog);
+  RUN_TEST(test_stored_backtrace_caps_depth_and_keeps_corruption_flag);
   RUN_TEST(test_send_hello_truncates_long_device_name);
   RUN_TEST(test_send_audio_routes_only_to_rx_audio_open_sessions);
   RUN_TEST(test_global_freedv_mode_selects_digital_routing);

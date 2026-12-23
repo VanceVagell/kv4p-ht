@@ -114,6 +114,7 @@ void initI2STx() {
   config.use_apll = true;
   config.auto_clear = false;
   config.signal_type = PDM;
+  config.channel_format = I2S_CHANNEL_FMT_ONLY_RIGHT;
   out.begin(config);
   txUpsample.begin();
   txVoicePreEmphasisEffect.configure();
@@ -149,7 +150,7 @@ void endI2STx() {
 }
 
 void processTxAudio(uint8_t *src, size_t len) {
-  if (!src || len == 0 || !txStreamConfigured) {
+  if (!src || len == 0 || len % AUDIO_FRAME_BYTES != 0 || !txStreamConfigured) {
     return;
   }
   txWatchDog.onFrame(millis());

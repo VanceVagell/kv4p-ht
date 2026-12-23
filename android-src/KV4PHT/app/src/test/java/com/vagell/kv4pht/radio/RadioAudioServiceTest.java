@@ -30,6 +30,8 @@ import io.github.dkaukov.aprs.parser.APRSPacket;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -51,6 +53,7 @@ import org.robolectric.shadows.ShadowAudioManager;
 import org.robolectric.shadows.ShadowAudioTrack;
 import org.robolectric.shadows.ShadowBluetoothAdapter;
 import org.robolectric.shadows.ShadowLooper;
+import org.robolectric.shadows.ShadowLog;
 import org.robolectric.Shadows;
 import org.robolectric.util.ReflectionHelpers;
 
@@ -66,6 +69,20 @@ public class RadioAudioServiceTest {
         Shadows.shadowOf((Application) service.getApplicationContext())
                 .grantPermissions(Manifest.permission.RECORD_AUDIO, Manifest.permission.BLUETOOTH_CONNECT);
         selectBand(Protocol.RfModuleType.RF_SA818_VHF, 134f, 174f);
+    }
+
+    @Test public void crashDumpIsLoggedAsFirmwareError() throws Exception {
+        String report = "Stored core dump: task=loopTask\nStored backtrace: 0x40083805";
+        byte[] bytes = report.getBytes(StandardCharsets.UTF_8);
+        ShadowLog.clear();
+        invokeService("handleParsedCommand",
+                new Class<?>[]{Protocol.RcvCommand.class, ByteBuffer.class, int.class, int.class},
+                Protocol.RcvCommand.COMMAND_DEBUG_CRASHDUMP, ByteBuffer.wrap(bytes), 0, bytes.length);
+
+        List<ShadowLog.LogItem> logs = ShadowLog.getLogsForTag("firmware");
+        assertEquals(1, logs.size());
+        assertEquals(android.util.Log.ERROR, logs.get(0).type);
+        assertEquals(report, logs.get(0).msg);
     }
 
     @Test public void nvsStatusComesFromHelloFeatureBits() {
@@ -1021,7 +1038,7 @@ public class RadioAudioServiceTest {
         }
     }
 
-    @Test public void largeBleMtuBatchesTwoVoiceBlocksAndSmallMtuUsesSingleBlocks() throws Exception {
+    @Test public void bleVoiceBatchesThreeTwoOrOneBlockAsPayloadShrinks() throws Exception {
         List<byte[]> frames = new ArrayList<>();
         Field sender = RadioAudioService.class.getDeclaredField("hostToEsp32");
         sender.setAccessible(true);
@@ -1029,23 +1046,31 @@ public class RadioAudioServiceTest {
         BleKissRadioTransport ble = new BleKissRadioTransport(service, new Handler(Looper.getMainLooper()));
         Field payloadSize = BleKissRadioTransport.class.getDeclaredField("attPayloadSize");
         payloadSize.setAccessible(true);
-        payloadSize.setInt(ble, 514);
+        payloadSize.setInt(ble, 512);
         setActiveTransport(ble);
         short[] samples = new short[RadioAudioService.AUDIO_FRAME_SAMPLES];
 
         service.sendAudioToESP32(samples, false);
         assertEquals(0, frames.size());
         service.sendAudioToESP32(samples, false);
+        assertEquals(0, frames.size());
+        service.sendAudioToESP32(samples, false);
         assertEquals(1, frames.size());
-        assertEquals(RadioAudioService.AUDIO_FRAME_BYTES * 2 + 9, frames.get(0).length);
+        assertEquals(RadioAudioService.AUDIO_FRAME_BYTES * 3 + 9, frames.get(0).length);
+
+        payloadSize.setInt(ble, 300);
+        service.sendAudioToESP32(samples, false);
+        assertEquals(1, frames.size());
+        service.sendAudioToESP32(samples, false);
+        assertEquals(2, frames.size());
+        assertEquals(RadioAudioService.AUDIO_FRAME_BYTES * 2 + 9, frames.get(1).length);
 
         service.sendAudioToESP32(samples, false);
-        assertEquals(1, frames.size());
         payloadSize.setInt(ble, 244);
         service.sendAudioToESP32(samples, false);
-        assertEquals(3, frames.size());
-        assertEquals(RadioAudioService.AUDIO_FRAME_BYTES + 9, frames.get(1).length);
+        assertEquals(4, frames.size());
         assertEquals(RadioAudioService.AUDIO_FRAME_BYTES + 9, frames.get(2).length);
+        assertEquals(RadioAudioService.AUDIO_FRAME_BYTES + 9, frames.get(3).length);
     }
 
     @Test public void bleCaptureSkipsConfiguredInitialReadsWithoutChangingOtherTransports()

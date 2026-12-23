@@ -18,6 +18,9 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #pragma once
 
 #include <Arduino.h>
+#ifndef RELEASE
+#include <esp_ota_ops.h>
+#endif
 #include "globals.h"
 #include "protocol.h"
 
@@ -68,11 +71,16 @@ int debug_log_printf(SndCommand cmd, const char* format, ...) {
   va_list copy;
   va_start(arg, format);
   va_copy(copy, arg);
-  len = vsnprintf(NULL, 0, format, arg);
+  len = vsnprintf(NULL, 0, format, copy);
   va_end(copy);
+  if (len < 0) {
+    va_end(arg);
+    return 0;
+  }
   if (len >= sizeof(loc_buf)) {
     temp = (char*)malloc(len + 1);
     if (temp == NULL) {
+      va_end(arg);
       return 0;
     }
   }
@@ -108,48 +116,16 @@ void printHardwareConfig() {
 }
 
 void printEnvironment() {
+  debug_log_printf(COMMAND_DEBUG_INFO, "Reset reason: %s", ResetDiagnostics::resetReason);
 #ifndef RELEASE
-  esp_reset_reason_t reset_reason = esp_reset_reason();
   _LOGI("---");
-  switch (reset_reason) {
-    case ESP_RST_POWERON:
-      _LOGI("Reset Reason: Power On Reset");
-      break;
-    case ESP_RST_EXT:
-      _LOGI("Reset Reason: External Pin Reset");
-      break;
-    case ESP_RST_SW:
-      _LOGI("Reset Reason: Software Reset");
-      break;
-    case ESP_RST_PANIC:
-      _LOGI("Reset Reason: Exception/Panic Reset");
-      break;
-    case ESP_RST_INT_WDT:
-      _LOGI("Reset Reason: Interrupt Watchdog Reset");
-      break;
-    case ESP_RST_TASK_WDT:
-      _LOGI("Reset Reason: Task Watchdog Reset");
-      break;
-    case ESP_RST_WDT:
-      _LOGI("Reset Reason: Other Watchdog Reset");
-      break;
-    case ESP_RST_DEEPSLEEP:
-      _LOGI("Reset Reason: Deep Sleep Reset");
-      break;
-    case ESP_RST_BROWNOUT:
-      _LOGI("Reset Reason: Brownout Reset");
-      break;
-    case ESP_RST_SDIO:
-      _LOGI("Reset Reason: SDIO Reset");
-      break;
-    default:
-      _LOGI("Reset Reason: Unknown");
-      break;
-  }
   _LOGI("Heap Size: %d", ESP.getHeapSize());
   _LOGI("SDK Version: %s", ESP.getSdkVersion());
   _LOGI("CPU Freq: %d", ESP.getCpuFreqMHz());
-  _LOGI("Sketch MD5: %s", ESP.getSketchMD5().c_str());
+  // Use the embedded build ID so startup doesn't scan the entire sketch in flash.
+  char elfSha256[CONFIG_APP_RETRIEVE_LEN_ELF_SHA + 1];
+  esp_ota_get_app_elf_sha256(elfSha256, sizeof(elfSha256));
+  _LOGI("ELF SHA256: %s", elfSha256);
   _LOGI("Chip model: %s", ESP.getChipModel());
   _LOGI("PSRAM size: %d", ESP.getPsramSize());
   _LOGI("FLASH size: %d", ESP.getFlashChipSize());
