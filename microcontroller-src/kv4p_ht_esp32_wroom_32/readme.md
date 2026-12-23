@@ -14,9 +14,13 @@ The KV4P-HT protocol defines the communication interface between the microcontro
 * Device names now include the RF band: `kv4p-vhf-XXXXXX` or `kv4p-uhf-XXXXXX`. The same name is used across USB, Bluetooth Classic, and BLE, and Android correlates USB and BLE radios by name.
 * Added NVS status reporting to the HELLO feature byte. `FEATURE_HAS_NVS_STATUS` advertises support and `FEATURE_NVS_MISSING` indicates that the hardware configuration was absent when the firmware booted, even if firmware subsequently saved a fallback configuration. Android uses this to offer a combined NVS + firmware flash.
 * Live voice audio changed from Opus on command `0x07` to 16 kHz 4-bit ADPCM on command `0x0C`.
+* Added Bluetooth Classic and BLE KISS transports. Audio-open, status-report, and squelch-override flags are per-session; radio-control state is shared across transports.
+* `HOST_STATE_ENABLE_STATUS_REPORTS` makes `COMMAND_DEVICE_STATE` reporting opt-in per session, so generic KISS TNC hosts can receive only standard KISS DATA frames.
+* Streamed voice TX requires continuous host audio frames. The firmware releases host-requested PTT after 100 missing ADPCM frame periods (about 1.56 seconds at 249 samples per frame and 16 kHz).
 * Added FreeDV 2400B digital voice negotiation with `FEATURE_HAS_FREEDV_2400B` and `HOST_STATE_FREEDV_2400B`. When enabled, 7-byte Codec2 1300 frames use `COMMAND_HOST_TX_DIGITAL` and `COMMAND_RX_DIGITAL` (`0x0E`) instead of ADPCM audio.
 * Added standard KISS `TXDELAY`, `PERSIST`, and `SLOTTIME` controls. Firmware performs CSMA/p-persistence channel access and queues up to two outbound AX.25 KISS DATA frames.
 * Added `COMMAND_HOST_TX_AX25` (`0x0F`) for AX.25 transmission with a temporary TX frequency, bandwidth, and CTCSS configuration.
+* Added `HOST_STATE_SQ_OPEN_OVERRIDE` (`1 << 15`) to open receive audio without changing the saved squelch level, and `DEVICE_STATE_PHYS_PTT2_DOWN` (`1 << 14`) to report the second physical button. The first button keeps the existing `DEVICE_STATE_PHYS_PTT_DOWN` (`1 << 8`) name; there is no `DEVICE_STATE_PHYS_PTT1_DOWN` flag.
 
 ### v2.0.0.0 (FW: 17)
 
@@ -46,7 +50,7 @@ The KV4P-HT protocol defines the communication interface between the microcontro
 
 ## Packet Structure
 
-Serial messages use KV4P KISS transport.
+USB, Bluetooth Classic, and BLE carry KV4P KISS frames.
 
 ### AX.25 KISS DATA Frames
 
@@ -236,7 +240,9 @@ Android sends the full desired-state snapshot whenever one field changes. Firmwa
 
 `HOST_STATE_FREEDV_2400B` is a non-persisted global flag. When it and a session's `HOST_STATE_RX_AUDIO_OPEN` flag are set, firmware sends 7-byte Codec2 frames on `COMMAND_RX_DIGITAL` instead of ADPCM audio. During host-requested PTT, the host must continuously send 7-byte `COMMAND_HOST_TX_DIGITAL` frames. Each frame represents 320 speech samples at 8 kHz and 1,920 modem samples at 48 kHz (40 ms).
 
-Android treats `DeviceState.appliedSequence` as the acknowledgement for the latest desired-state snapshot. If received device state does not match the last sent desired snapshot, Android may retry the exact same `HostDesiredState` with the same `sequence`. Retries are bounded; they are not new logical state changes and must not increment `sequence`.
+Android treats `DeviceState.appliedSequence` as the acknowledgement for the latest desired-state snapshot. If received device state does not match the last sent desired snapshot, Android may retry the exact same `HostDesiredState` with the same `sequence`. Retries are bounded; they are not new logical state changes and must not increment `sequence`. The sequence for shared radio-control state is global across transports; a host should read `appliedSequence` before sending its next update. Session flags are applied for the sending session even when the sequence does not advance.
+
+During host-requested voice TX, firmware expects continuous audio frames and releases PTT if they stop. The watchdog uses 100 ADPCM frame periods (`100 * AUDIO_FRAME_SAMPLES_WIRE / AUDIO_WIRE_SAMPLE_RATE`, about 1.56 seconds in FW 19); digital voice frames also reset it. Synchronous AX.25 transmission does not use this voice-frame watchdog. An independent 200-second runaway-TX limit remains in place.
 
 ### `COMMAND_DEVICE_STATE` Parameters
 
@@ -264,6 +270,7 @@ typedef struct device_state DeviceState;
 #define DEVICE_STATE_PHYS_PTT2_DOWN (1 << 14) // Physical button 2
 #define DEVICE_STATE_TX_ALLOWED     HOST_STATE_TX_ALLOWED
 #define DEVICE_STATE_ENABLE_STATUS_REPORTS HOST_STATE_ENABLE_STATUS_REPORTS
+#define DEVICE_STATE_SQ_OPEN_OVERRIDE HOST_STATE_SQ_OPEN_OVERRIDE
 ```
 
 When `HOST_STATE_ENABLE_STATUS_REPORTS` is set, firmware sends `COMMAND_DEVICE_STATE` from `deviceStateLoop()`. State producers such as desired-state reconciliation, RSSI changes, squelch changes, and physical PTT changes set a dirty flag instead of writing serial frames directly. The next loop pass flushes dirty state, so change reports are effectively immediate but still async and coalesced through one sender. Firmware also sends `COMMAND_DEVICE_STATE` every 500 ms as a heartbeat/state refresh while status reports are enabled. RSSI/S-meter data is reported through `latestRssi`; there is no separate S-meter report command.
@@ -283,17 +290,19 @@ typedef struct window_update WindowUpdate;
 
 ## Flow Control
 
-A window-based flow control mechanism, inspired by HTTP/2, is used to regulate the amount of data sent from Android to the ESP32:
+A window-based flow control mechanism, inspired by HTTP/2, regulates data sent from a host to the ESP32. Each USB, Bluetooth Classic, and BLE session has its own window; there is no shared flow-control credit pool.
+
+Flow control works as follows:
 
 1. **Window Size Declaration**:
 
-   * The ESP32 sends a "desired" initial window size in the `COMMAND_HELLO` payload.
-   * This typically matches the size of its internal USB receive buffer.
+   * The ESP32 sends that session's initial window size in its `COMMAND_HELLO` payload.
+   * USB and Bluetooth Classic use the USB buffer size; BLE advertises its own window size.
 
 2. **Window Consumption**:
 
-   * Each incoming command from Android reduces the remaining window size by the size of the entire packet.
-   * All commands, not just `COMMAND_HOST_TX_AUDIO`, are subject to this flow control.
+   * Each outgoing KISS frame consumes credit equal to its full encoded size, including framing and escapes.
+   * This applies to KISS DATA and control frames as well as kv4p vendor commands, not just `COMMAND_HOST_TX_AUDIO`.
 
 3. **Blocking on Exhaustion**:
 
@@ -302,8 +311,8 @@ A window-based flow control mechanism, inspired by HTTP/2, is used to regulate t
 
 4. **Window Replenishment**:
 
-   * Once the ESP32 finishes processing a packet, it sends a `COMMAND_WINDOW_UPDATE` message.
-   * This increases the window size, allowing Android to resume transmission.
+   * Once the ESP32 finishes processing a KISS frame, it sends `COMMAND_WINDOW_UPDATE` on the same session with the encoded frame size.
+   * The host adds that credit to the same session's window, allowing transmission to resume.
 
 5. **Optional Implementation**:
 
@@ -319,12 +328,16 @@ A window-based flow control mechanism, inspired by HTTP/2, is used to regulate t
 * Firmware state producers mark device state dirty; only `deviceStateLoop()` sends `COMMAND_DEVICE_STATE`.
 * Android compares desired and device state. If the device does not acknowledge the latest desired snapshot, Android may resend the same snapshot/sequence a small number of times.
 * KISS DATA frames carry AX.25 packets directly, outside the kv4p vendor command namespace.
-* Android-to-firmware vendor commands are subject to **window-based flow control**.
+* Host-to-firmware KISS frames use the sending session's flow-control window.
 
 ## Byte Order and Bit Significance
 
 * All multi-byte fields are encoded in little-endian format.
 * Bitmask values follow LSB-first ordering (bit 0 is the least significant).
+
+## Notes
+
+By default, USB host activity disables BLE until the next power cycle. To use USB and BLE at the same time, compile with `-DKV4P_ALLOW_BLE_WITH_USB=1`. This flag does not affect Bluetooth Classic.
 
 ## Example Packets
 
