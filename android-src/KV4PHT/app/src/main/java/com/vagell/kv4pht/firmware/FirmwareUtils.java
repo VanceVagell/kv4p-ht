@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -14,6 +15,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.IntStream;
 
 import com.hoho.android.usbserial.driver.UsbSerialPort;
+import com.hoho.android.usbserial.driver.UsbSerialPort.ControlLine;
 import com.vagell.kv4pht.R;
 
 import org.dkaukov.esp32.chip.FlashRegion;
@@ -153,7 +155,10 @@ public final class FirmwareUtils {
             }
             @Override
             public void setControlLines(boolean dtr, boolean rts) throws IOException {
-                usbSerialPort.setDTRandRTS(dtr, rts);
+                EnumSet<ControlLine> lines = EnumSet.noneOf(ControlLine.class);
+                if (dtr) lines.add(ControlLine.DTR);
+                if (rts) lines.add(ControlLine.RTS);
+                usbSerialPort.setControlLines(lines);
             }
         };
     }

@@ -11,20 +11,22 @@ import java.io.IOException;
 final class UsbSerialRadioTransport implements RadioTransport {
     private static final String TAG = UsbSerialRadioTransport.class.getSimpleName();
 
-    private final UsbSerialPort serialPort;
+    interface PortOpener {
+        UsbSerialPort open() throws IOException;
+    }
+
+    private UsbSerialPort serialPort;
+    private final PortOpener reopenPort;
     private final Handler handler;
     private final String deviceId;
     private final String displayName;
     private SerialInputOutputManager ioManager;
     private Listener listener;
 
-    UsbSerialRadioTransport(UsbSerialPort serialPort, Handler handler) {
-        this(serialPort, handler, "usb", "USB radio");
-    }
-
-    UsbSerialRadioTransport(UsbSerialPort serialPort, Handler handler, String deviceId,
-            String displayName) {
+    UsbSerialRadioTransport(UsbSerialPort serialPort, PortOpener reopenPort, Handler handler,
+            String deviceId, String displayName) {
         this.serialPort = serialPort;
+        this.reopenPort = reopenPort;
         this.handler = handler;
         this.deviceId = deviceId;
         this.displayName = displayName;
@@ -55,7 +57,7 @@ final class UsbSerialRadioTransport implements RadioTransport {
         });
         ioManager.setWriteBufferSize(90000);
         ioManager.setReadBufferSize(1024);
-        ioManager.setReadBufferCount(16 * 2);
+        ioManager.setReadQueue(32);
         ioManager.start();
         listener.onReady();
     }
@@ -101,8 +103,11 @@ final class UsbSerialRadioTransport implements RadioTransport {
         if (ioManager == null) {
             return false;
         }
-        ioManager.stop();
+        // Flash sync needs timed reads. The streaming queue cannot be disabled on an open port.
+        Listener streamingListener = listener;
+        close();
         try {
+            serialPort = reopenPort.open();
             serialPort.setDTR(false);
             serialPort.setRTS(true);
             Thread.sleep(100);
@@ -111,12 +116,15 @@ final class UsbSerialRadioTransport implements RadioTransport {
             Thread.sleep(50);
             serialPort.setDTR(false);
             return true;
-        } catch (InterruptedException error) {
-            Thread.currentThread().interrupt();
-        } catch (IOException error) {
+        } catch (Exception error) {
+            if (error instanceof InterruptedException) {
+                Thread.currentThread().interrupt();
+            }
             Log.e(TAG, "Error restarting ESP32 for firmware flashing", error);
+            close();
+            handler.post(() -> streamingListener.onError(error));
+            return false;
         }
-        return false;
     }
 
     UsbSerialPort getSerialPort() {

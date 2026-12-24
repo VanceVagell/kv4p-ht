@@ -96,6 +96,7 @@ import com.vagell.kv4pht.ui.ToneHelper;
 import io.github.dkaukov.codec2.Codec2;
 import lombok.Getter;
 import lombok.Setter;
+import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -2125,24 +2126,11 @@ public class RadioAudioService extends Service {
         }
         firmwareStatusByDevice.put(deviceId, FirmwareStatus.UNKNOWN);
         nvsStatusByDevice.put(deviceId, NvsStatus.UNKNOWN);
-        UsbDeviceConnection connection = usbManager != null ? usbManager.openDevice(device) : null;
-        if (connection == null) {
-            failConnection("Could not open USB radio");
-            return;
-        }
-        UsbSerialPort serialPort = driver.getPorts().get(0);
-        Log.d(TAG, connectLog("openUsbDriver(): serialPort=" + serialPort));
+        UsbSerialPort serialPort;
         try {
-            serialPort.open(connection);
-            serialPort.setParameters(115200, 8, UsbSerialPort.STOPBITS_1,
-                    UsbSerialPort.PARITY_NONE);
+            serialPort = openUsbPort(driver);
         } catch (Exception error) {
             Log.w(TAG, connectLog("openUsbDriver(): couldn't open USB serial port"), error);
-            try {
-                serialPort.close();
-            } catch (Exception ignored) {
-                // Best-effort cleanup after a partial open.
-            }
             failConnection("Could not open USB radio");
             return;
         }
@@ -2152,11 +2140,35 @@ public class RadioAudioService extends Service {
         } catch (Exception ignored) {
             // Ignore, may not be supported on all devices.
         }
-        RadioTransport transport = new UsbSerialRadioTransport(serialPort, handler, deviceId,
-                usbDisplayName(device));
+        RadioTransport transport = new UsbSerialRadioTransport(serialPort,
+                () -> openUsbPort(UsbSerialProber.getDefaultProber().probeDevice(device)),
+                handler, deviceId, usbDisplayName(device));
         activeTransport.set(transport);
         transport.start(createTransportListener(transport));
         scheduleConnectionStatePublish();
+    }
+
+    private UsbSerialPort openUsbPort(UsbSerialDriver driver) throws IOException {
+        if (driver == null || usbManager == null) {
+            throw new IOException("USB radio no longer available");
+        }
+        UsbSerialPort port = driver.getPorts().get(0);
+        UsbDeviceConnection connection = usbManager.openDevice(driver.getDevice());
+        if (connection == null) {
+            throw new IOException("Could not open USB radio");
+        }
+        try {
+            port.open(connection);
+            port.setParameters(115200, 8, UsbSerialPort.STOPBITS_1, UsbSerialPort.PARITY_NONE);
+            return port;
+        } catch (IOException | RuntimeException error) {
+            try {
+                port.close();
+            } catch (Exception ignored) {
+                // Best-effort cleanup after a partial open.
+            }
+            throw error;
+        }
     }
 
     private void connectBleInternal(String address) {

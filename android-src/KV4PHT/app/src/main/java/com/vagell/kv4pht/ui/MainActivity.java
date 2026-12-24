@@ -1822,6 +1822,10 @@ public class MainActivity extends AppCompatActivity {
 
         // Tell the radioAudioService to hold on while we flash.
         radioAudioService.setMode(RadioMode.FLASHING);
+        if (radioAudioService.getMode() != RadioMode.FLASHING) {
+            showSimpleSnackbar(getString(R.string.firmware_flash_requires_usb));
+            return;
+        }
 
         // Actually start the firmware activity
         Intent intent = new Intent("com.vagell.kv4pht.FIRMWARE_ACTION");

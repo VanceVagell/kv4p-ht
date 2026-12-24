@@ -63,7 +63,7 @@ android {
 
 dependencies {
     implementation 'io.github.dkaukov:java-aprs:0.2.6'
-    implementation project(':usbSerialForAndroid')
+    implementation 'com.github.mik3y:usb-serial-for-android:18be5076eac9609e05fc6f8eb8364c4c97a34695'
     implementation 'androidx.activity:activity:1.13.0'
     implementation fileTree(dir: 'libs', include: ['*.aar', '*.jar'], exclude: [])
     implementation 'androidx.navigation:navigation-fragment:2.10.0'
