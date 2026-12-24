@@ -87,6 +87,8 @@ import com.vagell.kv4pht.data.AppDatabase;
 import com.vagell.kv4pht.data.PhysicalButtonSetting;
 import com.vagell.kv4pht.data.RoomAprsRepository;
 import com.vagell.kv4pht.firmware.FirmwareUtils;
+import com.vagell.kv4pht.firmware.NvsConfig;
+import com.vagell.kv4pht.firmware.UsbFlasherTransport;
 import com.vagell.kv4pht.javAX25.ax25.Packet;
 import com.vagell.kv4pht.radio.Protocol.KissParser;
 import com.vagell.kv4pht.radio.Protocol.RcvCommand;
@@ -96,7 +98,6 @@ import com.vagell.kv4pht.ui.ToneHelper;
 import io.github.dkaukov.codec2.Codec2;
 import lombok.Getter;
 import lombok.Setter;
-import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -111,6 +112,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Future;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -250,6 +252,8 @@ public class RadioAudioService extends Service {
     private volatile List<PairedRadio> pairedRadios = Collections.emptyList();
     private PairedRadioStore pairedRadioStore;
     private ExecutorService connectionStoreExecutor;
+    private final ExecutorService firmwareExecutor = Executors.newSingleThreadExecutor();
+    private Future<?> firmwareTask;
     private BleRadioScanner bleScanner;
     private String connectingDeviceId;
     private RadioLinkType connectingLink = RadioLinkType.NONE;
@@ -945,6 +949,7 @@ public class RadioAudioService extends Service {
         }
         tryToStopRadioModule();
         connectionController.stop();
+        firmwareExecutor.shutdownNow();
         if (aprsIsClient != null) {
             aprsIsClient.close();
             aprsIsClient = null;
@@ -1809,10 +1814,35 @@ public class RadioAudioService extends Service {
         });
     }
 
-    public void renegotiateAfterFlashing() {
-        Log.i(TAG, connectLog("renegotiateAfterFlashing(): closing port and resetting state before renegotiation"));
-        closePortAndReset();
-        reconnectViaUSB();
+    public void renegotiateAfterFlashing(boolean success) {
+        RadioTransport transport = activeTransport.get();
+        if (mode != RadioMode.FLASHING || !(transport instanceof UsbSerialRadioTransport)) {
+            return;
+        }
+        UsbFlasherTransport flash = ((UsbSerialRadioTransport) transport).getFlasherTransport();
+        if (!success && firmwareTask != null) {
+            firmwareTask.cancel(true);
+        }
+        // Cancellation requests an interrupt but does not wait for the USB worker to exit.
+        firmwareExecutor.execute(() -> {
+            try {
+                if (!success && activeTransport.get() == transport) {
+                    flash.resetAfterCancellation();
+                }
+            } catch (Exception error) {
+                Log.w(TAG, "Could not reset ESP32 after cancelling firmware flash", error);
+            } finally {
+                handler.post(() -> {
+                    if (activeTransport.get() != transport) {
+                        return;
+                    }
+                    firmwareTask = null;
+                    closePortAndReset();
+                    setMode(RadioMode.STARTUP);
+                    reconnectViaUSB();
+                });
+            }
+        });
     }
 
     public void onUsbPermissionDenied() {
@@ -2126,11 +2156,24 @@ public class RadioAudioService extends Service {
         }
         firmwareStatusByDevice.put(deviceId, FirmwareStatus.UNKNOWN);
         nvsStatusByDevice.put(deviceId, NvsStatus.UNKNOWN);
-        UsbSerialPort serialPort;
+        UsbDeviceConnection connection = usbManager != null ? usbManager.openDevice(device) : null;
+        if (connection == null) {
+            failConnection("Could not open USB radio");
+            return;
+        }
+        UsbSerialPort serialPort = driver.getPorts().get(0);
+        Log.d(TAG, connectLog("openUsbDriver(): serialPort=" + serialPort));
         try {
-            serialPort = openUsbPort(driver);
+            serialPort.open(connection);
+            serialPort.setParameters(115200, 8, UsbSerialPort.STOPBITS_1,
+                    UsbSerialPort.PARITY_NONE);
         } catch (Exception error) {
             Log.w(TAG, connectLog("openUsbDriver(): couldn't open USB serial port"), error);
+            try {
+                serialPort.close();
+            } catch (Exception ignored) {
+                // Best-effort cleanup after a partial open.
+            }
             failConnection("Could not open USB radio");
             return;
         }
@@ -2140,35 +2183,11 @@ public class RadioAudioService extends Service {
         } catch (Exception ignored) {
             // Ignore, may not be supported on all devices.
         }
-        RadioTransport transport = new UsbSerialRadioTransport(serialPort,
-                () -> openUsbPort(UsbSerialProber.getDefaultProber().probeDevice(device)),
-                handler, deviceId, usbDisplayName(device));
+        RadioTransport transport = new UsbSerialRadioTransport(serialPort, handler, deviceId,
+                usbDisplayName(device));
         activeTransport.set(transport);
         transport.start(createTransportListener(transport));
         scheduleConnectionStatePublish();
-    }
-
-    private UsbSerialPort openUsbPort(UsbSerialDriver driver) throws IOException {
-        if (driver == null || usbManager == null) {
-            throw new IOException("USB radio no longer available");
-        }
-        UsbSerialPort port = driver.getPorts().get(0);
-        UsbDeviceConnection connection = usbManager.openDevice(driver.getDevice());
-        if (connection == null) {
-            throw new IOException("Could not open USB radio");
-        }
-        try {
-            port.open(connection);
-            port.setParameters(115200, 8, UsbSerialPort.STOPBITS_1, UsbSerialPort.PARITY_NONE);
-            return port;
-        } catch (IOException | RuntimeException error) {
-            try {
-                port.close();
-            } catch (Exception ignored) {
-                // Best-effort cleanup after a partial open.
-            }
-            throw error;
-        }
     }
 
     private void connectBleInternal(String address) {
@@ -3142,12 +3161,15 @@ public class RadioAudioService extends Service {
         return getFirmwareStatus() != FirmwareStatus.OK || getNvsStatus() != NvsStatus.OK;
     }
 
-    public UsbSerialPort getSerialPort() {
+    public Future<?> flashFirmware(NvsConfig config, FirmwareUtils.FirmwareCallback callback) {
         RadioTransport transport = activeTransport.get();
-        if (transport instanceof UsbSerialRadioTransport) {
-            return ((UsbSerialRadioTransport) transport).getSerialPort();
+        if (mode != RadioMode.FLASHING || !(transport instanceof UsbSerialRadioTransport)
+                || (firmwareTask != null && !firmwareTask.isDone())) {
+            return null;
         }
-        return null;
+        UsbFlasherTransport flash = ((UsbSerialRadioTransport) transport).getFlasherTransport();
+        firmwareTask = firmwareExecutor.submit(() -> FirmwareUtils.flashFirmware(this, flash, config, callback));
+        return firmwareTask;
     }
 
     /**
