@@ -557,6 +557,8 @@ public class RadioAudioService extends Service {
                 Log.w(TAG, "USB transport could not enter firmware flashing mode.");
                 return;
             }
+            waitingForHello = false;
+            cancelHelloTimeout();
         }
 
         RadioMode previousMode = this.mode;

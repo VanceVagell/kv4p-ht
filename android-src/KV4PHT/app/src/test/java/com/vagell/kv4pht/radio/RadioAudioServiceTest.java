@@ -472,7 +472,7 @@ public class RadioAudioServiceTest {
         assertFalse(service.isVoiceCaptureActive());
     }
 
-    @Test public void firmwareFlashingRequiresSuccessfulUsbPreparation() {
+    @Test public void onlySuccessfulUsbPreparationCancelsHelloTimeout() {
         boolean[] prepared = {false};
         int[] attempts = {0};
         setActiveTransport(new RadioTransport() {
@@ -490,14 +490,21 @@ public class RadioAudioServiceTest {
             @Override public String getName() { return "USB test transport"; }
         });
 
+        ReflectionHelpers.callInstanceMethod(service, "startProtocolHandshake");
         assertTrue(service.canFlashFirmware());
         service.setMode(RadioMode.FLASHING);
         assertEquals(1, attempts[0]);
         assertEquals(RadioMode.STARTUP, service.getMode());
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(61, TimeUnit.SECONDS);
+        assertEquals(RadioMode.BAD_FIRMWARE, service.getMode());
 
+        service.setMode(RadioMode.STARTUP);
+        ReflectionHelpers.callInstanceMethod(service, "startProtocolHandshake");
         prepared[0] = true;
         service.setMode(RadioMode.FLASHING);
         assertEquals(2, attempts[0]);
+        assertEquals(RadioMode.FLASHING, service.getMode());
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(61, TimeUnit.SECONDS);
         assertEquals(RadioMode.FLASHING, service.getMode());
     }
 
