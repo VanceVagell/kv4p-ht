@@ -22,14 +22,17 @@ import android.os.Handler;
 import android.os.Looper;
 import androidx.arch.core.executor.testing.InstantTaskExecutorRule;
 import androidx.lifecycle.MutableLiveData;
+import com.hoho.android.usbserial.driver.UsbSerialPort;
 import com.vagell.kv4pht.data.ChannelMemory;
 import com.vagell.kv4pht.data.PhysicalButtonSetting;
 import com.vagell.kv4pht.javAX25.ax25.Packet;
 import io.github.dkaukov.aprs.AprsController;
 import io.github.dkaukov.aprs.parser.APRSPacket;
+import java.io.IOException;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -37,6 +40,8 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -467,7 +472,7 @@ public class RadioAudioServiceTest {
         assertFalse(service.isVoiceCaptureActive());
     }
 
-    @Test public void firmwareFlashingRequiresSuccessfulUsbPreparation() {
+    @Test public void onlySuccessfulUsbPreparationCancelsHelloTimeout() {
         boolean[] prepared = {false};
         int[] attempts = {0};
         setActiveTransport(new RadioTransport() {
@@ -485,15 +490,80 @@ public class RadioAudioServiceTest {
             @Override public String getName() { return "USB test transport"; }
         });
 
+        ReflectionHelpers.callInstanceMethod(service, "startProtocolHandshake");
         assertTrue(service.canFlashFirmware());
         service.setMode(RadioMode.FLASHING);
         assertEquals(1, attempts[0]);
         assertEquals(RadioMode.STARTUP, service.getMode());
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(61, TimeUnit.SECONDS);
+        assertEquals(RadioMode.BAD_FIRMWARE, service.getMode());
 
+        service.setMode(RadioMode.STARTUP);
+        ReflectionHelpers.callInstanceMethod(service, "startProtocolHandshake");
         prepared[0] = true;
         service.setMode(RadioMode.FLASHING);
         assertEquals(2, attempts[0]);
         assertEquals(RadioMode.FLASHING, service.getMode());
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(61, TimeUnit.SECONDS);
+        assertEquals(RadioMode.FLASHING, service.getMode());
+    }
+
+    @Test public void cancellingNvsSetupResetsBeforeClosingUsb() throws Exception {
+        assertEquals(List.of("[]", "[RTS]", "[]", "close"), finishFirmware(false, false, false));
+    }
+
+    @Test public void cancellationWaitsForInterruptedWriterBeforeReset() throws Exception {
+        assertEquals(List.of("worker stopped", "[]", "[RTS]", "[]", "close"),
+                finishFirmware(false, true, false));
+    }
+
+    @Test public void failedResetStillReleasesUsb() throws Exception {
+        assertEquals(List.of("[]", "close"), finishFirmware(false, false, true));
+    }
+
+    @Test public void successfulFlashDoesNotResetTwice() throws Exception {
+        assertEquals(List.of("close"), finishFirmware(true, false, false));
+    }
+
+    private List<String> finishFirmware(boolean success, boolean running, boolean failReset) throws Exception {
+        List<String> events = new ArrayList<>();
+        UsbSerialPort port = (UsbSerialPort) Proxy.newProxyInstance(UsbSerialPort.class.getClassLoader(),
+                new Class<?>[]{UsbSerialPort.class}, (proxy, method, args) -> {
+                    if (method.getName().equals("setControlLines")) {
+                        events.add(args[0].toString());
+                        if (failReset) throw new IOException("Device detached");
+                    } else {
+                        events.add(method.getName());
+                    }
+                    return null;
+                });
+        setActiveTransport(new UsbSerialRadioTransport(port,
+                new Handler(Looper.getMainLooper()), "usb", "USB"));
+        ReflectionHelpers.setField(service, "mode", RadioMode.FLASHING);
+        ExecutorService worker = ReflectionHelpers.getField(service, "firmwareExecutor");
+        try {
+            if (running) {
+                CountDownLatch started = new CountDownLatch(1);
+                Future<?> task = worker.submit(() -> {
+                    started.countDown();
+                    try {
+                        new CountDownLatch(1).await();
+                    } catch (InterruptedException expected) {
+                        events.add("worker stopped");
+                    }
+                });
+                ReflectionHelpers.setField(service, "firmwareTask", task);
+                assertTrue(started.await(2, TimeUnit.SECONDS));
+            }
+            service.renegotiateAfterFlashing(success);
+            worker.submit(() -> {}).get(3, TimeUnit.SECONDS);
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
+            assertFalse(service.hasActiveConnection());
+            assertEquals(RadioMode.STARTUP, service.getMode());
+            return events;
+        } finally {
+            worker.shutdownNow();
+        }
     }
 
     @Test @Config(sdk = 32) public void bleMicRouteDoesNotSwitchMediaAudioMode() throws Exception {

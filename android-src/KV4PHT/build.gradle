@@ -1,7 +1,6 @@
 // Top-level build file where you can add configuration options common to all sub-projects/modules.
 plugins {
     id 'com.android.application' version '9.0.1' apply false
-    id 'com.android.library' version '9.0.1' apply false
     id 'jacoco'
     id "org.sonarqube" version "7.3.1.8318"
 }
@@ -14,9 +13,7 @@ sonar {
   }
 }
 
-// Sonar analyzes Android subprojects independently.  The combined report is
-// written by the root project, so make its absolute path available to each
-// subproject that owns source files.
+// Sonar analyzes the app while the root project writes the coverage report.
 subprojects {
     sonar {
         properties {
@@ -29,7 +26,7 @@ subprojects {
 }
 
 tasks.register("jacocoTestReport", JacocoReport) {
-    dependsOn(":app:testDebugUnitTest", ":usbSerialForAndroid:testDebugUnitTest")
+    dependsOn(":app:testDebugUnitTest")
 
     reports {
         xml.required = true
@@ -43,17 +40,10 @@ tasks.register("jacocoTestReport", JacocoReport) {
         '**/Manifest*.*'
     ]
     def appProject = project(":app")
-    def usbSerialProject = project(":usbSerialForAndroid")
-    classDirectories.setFrom(files(
-        fileTree(dir: "${appProject.buildDir}/intermediates/javac/debug/compileDebugJavaWithJavac/classes", excludes: excludedClasses),
-        fileTree(dir: "${usbSerialProject.buildDir}/intermediates/javac/debug/compileDebugJavaWithJavac/classes", excludes: excludedClasses)
+    classDirectories.setFrom(fileTree(
+        dir: "${appProject.buildDir}/intermediates/javac/debug/compileDebugJavaWithJavac/classes",
+        excludes: excludedClasses
     ))
-    sourceDirectories.setFrom(files(
-        "${appProject.projectDir}/src/main/java",
-        "${usbSerialProject.projectDir}/src/main/java"
-    ))
-    executionData.setFrom(files(
-        "${appProject.buildDir}/outputs/unit_test_code_coverage/debugUnitTest/testDebugUnitTest.exec",
-        "${usbSerialProject.buildDir}/outputs/unit_test_code_coverage/debugUnitTest/testDebugUnitTest.exec"
-    ))
+    sourceDirectories.setFrom("${appProject.projectDir}/src/main/java")
+    executionData.setFrom("${appProject.buildDir}/outputs/unit_test_code_coverage/debugUnitTest/testDebugUnitTest.exec")
 }

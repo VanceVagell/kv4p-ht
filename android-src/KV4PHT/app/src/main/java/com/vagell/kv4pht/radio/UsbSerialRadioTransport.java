@@ -5,26 +5,24 @@ import android.util.Log;
 
 import com.hoho.android.usbserial.driver.UsbSerialPort;
 import com.hoho.android.usbserial.util.SerialInputOutputManager;
-
-import java.io.IOException;
+import com.vagell.kv4pht.firmware.UsbFlasherTransport;
 
 final class UsbSerialRadioTransport implements RadioTransport {
     private static final String TAG = UsbSerialRadioTransport.class.getSimpleName();
 
     private final UsbSerialPort serialPort;
+    private final UsbFlasherTransport flasherTransport;
+    private volatile boolean flashing;
     private final Handler handler;
     private final String deviceId;
     private final String displayName;
     private SerialInputOutputManager ioManager;
     private Listener listener;
 
-    UsbSerialRadioTransport(UsbSerialPort serialPort, Handler handler) {
-        this(serialPort, handler, "usb", "USB radio");
-    }
-
-    UsbSerialRadioTransport(UsbSerialPort serialPort, Handler handler, String deviceId,
-            String displayName) {
+    UsbSerialRadioTransport(UsbSerialPort serialPort, Handler handler,
+            String deviceId, String displayName) {
         this.serialPort = serialPort;
+        this.flasherTransport = new UsbFlasherTransport(serialPort);
         this.handler = handler;
         this.deviceId = deviceId;
         this.displayName = displayName;
@@ -36,10 +34,14 @@ final class UsbSerialRadioTransport implements RadioTransport {
         ioManager = new SerialInputOutputManager(serialPort, new SerialInputOutputManager.Listener() {
             @Override
             public void onNewData(byte[] data) {
-                byte[] copy = data.clone();
+                // The IO manager supplies a fresh array for each completed USB read.
+                if (flashing) {
+                    flasherTransport.onData(data);
+                    return;
+                }
                 handler.post(() -> {
-                    if (UsbSerialRadioTransport.this.listener != null) {
-                        UsbSerialRadioTransport.this.listener.onBytes(copy);
+                    if (!flashing && UsbSerialRadioTransport.this.listener != null) {
+                        UsbSerialRadioTransport.this.listener.onBytes(data);
                     }
                 });
             }
@@ -55,7 +57,7 @@ final class UsbSerialRadioTransport implements RadioTransport {
         });
         ioManager.setWriteBufferSize(90000);
         ioManager.setReadBufferSize(1024);
-        ioManager.setReadBufferCount(16 * 2);
+        ioManager.setReadQueue(32);
         ioManager.start();
         listener.onReady();
     }
@@ -63,6 +65,7 @@ final class UsbSerialRadioTransport implements RadioTransport {
     @Override
     public void close() {
         listener = null;
+        flasherTransport.close();
         if (ioManager != null) {
             try {
                 ioManager.stop();
@@ -80,13 +83,13 @@ final class UsbSerialRadioTransport implements RadioTransport {
 
     @Override
     public boolean isReady() {
-        return ioManager != null;
+        return ioManager != null && !flashing;
     }
 
     @Override
     public void writeAsync(byte[] bytes) {
         SerialInputOutputManager manager = ioManager;
-        if (manager != null) {
+        if (manager != null && !flashing) {
             manager.writeAsync(bytes);
         }
     }
@@ -98,10 +101,12 @@ final class UsbSerialRadioTransport implements RadioTransport {
 
     @Override
     public boolean prepareForFirmwareFlashing() {
-        if (ioManager == null) {
+        if (!isReady()) {
             return false;
         }
-        ioManager.stop();
+        // Keep one USB reader and divert bootloader replies away from the radio parser.
+        flashing = true;
+        Listener streamingListener = listener;
         try {
             serialPort.setDTR(false);
             serialPort.setRTS(true);
@@ -111,16 +116,19 @@ final class UsbSerialRadioTransport implements RadioTransport {
             Thread.sleep(50);
             serialPort.setDTR(false);
             return true;
-        } catch (InterruptedException error) {
-            Thread.currentThread().interrupt();
-        } catch (IOException error) {
+        } catch (Exception error) {
+            if (error instanceof InterruptedException) {
+                Thread.currentThread().interrupt();
+            }
             Log.e(TAG, "Error restarting ESP32 for firmware flashing", error);
+            close();
+            handler.post(() -> streamingListener.onError(error));
+            return false;
         }
-        return false;
     }
 
-    UsbSerialPort getSerialPort() {
-        return serialPort;
+    UsbFlasherTransport getFlasherTransport() {
+        return flasherTransport;
     }
 
     @Override

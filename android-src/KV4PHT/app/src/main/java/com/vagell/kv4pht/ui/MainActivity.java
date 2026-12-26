@@ -149,6 +149,7 @@ public class MainActivity extends AppCompatActivity {
 
     // The main service that handles USB with the ESP32, incoming and outgoing audio, data, etc.
     private RadioAudioService radioAudioService = null;
+    private Integer pendingFirmwareResult;
     private boolean aprsMessagesObserved;
     private boolean aprsAutoFollow = true;
     private boolean aprsUserScrolling;
@@ -309,6 +310,10 @@ public class MainActivity extends AppCompatActivity {
                                        IBinder service) {
             radioAudioService = ((RadioAudioService.RadioBinder) service).getService();
             radioAudioServiceBound = true;
+            if (pendingFirmwareResult != null) {
+                radioAudioService.renegotiateAfterFlashing(pendingFirmwareResult == Activity.RESULT_OK);
+                pendingFirmwareResult = null;
+            }
 
             // Give the service other critical things it needs to work properly.
             RadioAudioService.RadioAudioServiceCallbacks callbacks = new RadioAudioService.RadioAudioServiceCallbacks() {
@@ -1772,6 +1777,11 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void handleFirmwareResult(int resultCode, Intent data) {
+        if (radioAudioService != null) {
+            radioAudioService.renegotiateAfterFlashing(resultCode == Activity.RESULT_OK);
+        } else {
+            pendingFirmwareResult = resultCode;
+        }
         if (resultCode != Activity.RESULT_OK) {
             return;
         }
@@ -1780,9 +1790,6 @@ public class MainActivity extends AppCompatActivity {
         showSimpleSnackbar(getString(nvsFlashed
                 ? R.string.successfully_updated_firmware_and_nvs
                 : R.string.successfully_updated_firmware));
-        if (radioAudioService != null) {
-            radioAudioService.renegotiateAfterFlashing();
-        }
     }
 
     private void handleFindRepeatersResult(int resultCode) {
@@ -1822,6 +1829,10 @@ public class MainActivity extends AppCompatActivity {
 
         // Tell the radioAudioService to hold on while we flash.
         radioAudioService.setMode(RadioMode.FLASHING);
+        if (radioAudioService.getMode() != RadioMode.FLASHING) {
+            showSimpleSnackbar(getString(R.string.firmware_flash_requires_usb));
+            return;
+        }
 
         // Actually start the firmware activity
         Intent intent = new Intent("com.vagell.kv4pht.FIRMWARE_ACTION");

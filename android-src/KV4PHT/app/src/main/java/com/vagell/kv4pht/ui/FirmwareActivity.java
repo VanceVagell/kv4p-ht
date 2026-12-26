@@ -36,17 +36,15 @@ import androidx.appcompat.app.AppCompatActivity;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.progressindicator.CircularProgressIndicator;
 import com.google.android.material.snackbar.Snackbar;
-import com.hoho.android.usbserial.driver.UsbSerialPort;
 
 import com.vagell.kv4pht.R;
 import com.vagell.kv4pht.firmware.FirmwareUtils;
 import com.vagell.kv4pht.firmware.NvsConfig;
 import com.vagell.kv4pht.radio.NvsStatus;
+import com.vagell.kv4pht.radio.RadioAudioService;
 import com.vagell.kv4pht.radio.RadioServiceConnector;
 
 import java.util.List;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
 import static com.google.android.material.snackbar.BaseTransientBottomBar.LENGTH_INDEFINITE;
@@ -67,7 +65,6 @@ public class FirmwareActivity extends AppCompatActivity {
             NvsConfig.Band.UHF
     };
 
-    private final ExecutorService executor = Executors.newFixedThreadPool(2);
     private Snackbar errorSnackbar;
     private RadioServiceConnector serviceConnector;
     private Future<?> flashingTask;
@@ -85,7 +82,7 @@ public class FirmwareActivity extends AppCompatActivity {
     private AutoCompleteTextView bandDropdown;
     private View flashButton;
 
-    private UsbSerialPort serialPort;
+    private RadioAudioService radioService;
     private NvsConfig.PcbVersion selectedPcbVersion;
     private NvsConfig.Band selectedBand;
 
@@ -114,11 +111,12 @@ public class FirmwareActivity extends AppCompatActivity {
     protected void onStart() {
         super.onStart();
         serviceConnector.bind(service -> {
-            serialPort = service.getSerialPort();
+            if (isFinishing() || isDestroyed()) return;
+            radioService = service;
             if (service.shouldFlashNvsConfig()) {
                 showNvsSetup(service.getNvsStatus());
             } else {
-                startFlashing(serialPort, null);
+                startFlashing(null);
             }
         });
     }
@@ -133,7 +131,7 @@ public class FirmwareActivity extends AppCompatActivity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
-        executor.shutdownNow();
+        if (flashingTask != null) flashingTask.cancel(true);
     }
 
     // The View parameter is required by the XML android:onClick contract.
@@ -157,7 +155,7 @@ public class FirmwareActivity extends AppCompatActivity {
                 .setTitle(getString(R.string.flash_firmware_and_nvs_title))
                 .setMessage(getString(R.string.flash_firmware_and_nvs_message))
                 .setPositiveButton(getString(R.string.flash_firmware_and_nvs_confirm_button),
-                        (dialog, which) -> startFlashing(serialPort, nvsConfig))
+                        (dialog, which) -> startFlashing(nvsConfig))
                 .setNegativeButton(getString(R.string.cancel_display), (dialog, which) -> {
                     // Do nothing.
                 })
@@ -246,16 +244,12 @@ public class FirmwareActivity extends AppCompatActivity {
         firmwareStatusText.setText(text);
     }
 
-    private void startFlashing(UsbSerialPort serialPort, NvsConfig nvsConfig) {
-        if (FirmwareUtils.isFlashing() || serialPort == null) {
-            Log.w("FirmwareActivity", "Flashing already in progress or serialPort is null.");
+    private void startFlashing(NvsConfig nvsConfig) {
+        if (FirmwareUtils.isFlashing() || radioService == null || isFinishing()) {
             return;
         }
         updateInitialUi();
-        flashingTask = executor.submit(() -> FirmwareUtils.flashFirmware(
-            this,
-            serialPort,
-            nvsConfig,
+        flashingTask = radioService.flashFirmware(nvsConfig,
             new FirmwareUtils.FirmwareCallback() {
                 @Override
                 public void connectedToBootloader() {
@@ -278,16 +272,19 @@ public class FirmwareActivity extends AppCompatActivity {
                 @Override
                 public void doneFlashing(boolean success) {
                     Log.d("FirmwareActivity", "Flashing done: " + success);
-                    if (success) {
-                        Intent result = new Intent();
-                        result.putExtra(EXTRA_NVS_FLASHED, nvsConfig != null);
-                        setResult(Activity.RESULT_OK, result);
-                        finish();
-                    } else {
-                        showErrorSnackBar(serialPort, nvsConfig);
-                    }
+                    runOnUiThread(() -> {
+                        if (isFinishing() || isDestroyed()) return;
+                        if (success) {
+                            Intent result = new Intent();
+                            result.putExtra(EXTRA_NVS_FLASHED, nvsConfig != null);
+                            setResult(Activity.RESULT_OK, result);
+                            finish();
+                        } else {
+                            showErrorSnackBar(nvsConfig);
+                        }
+                    });
                 }
-            }));
+            });
     }
 
     private String progressText(int percent, boolean withNvs) {
@@ -313,14 +310,14 @@ public class FirmwareActivity extends AppCompatActivity {
         instructionImage.setVisibility(showInitial ? View.VISIBLE : View.GONE);
     }
 
-    private void showErrorSnackBar(UsbSerialPort port, NvsConfig nvsConfig) {
+    private void showErrorSnackBar(NvsConfig nvsConfig) {
         errorSnackbar = Snackbar.make(topLevelView, getString(R.string.firmware_flash_failed), LENGTH_INDEFINITE)
             .setBackgroundTint(Color.rgb(140, 20, 0))
             .setTextColor(Color.WHITE)
             .setActionTextColor(Color.WHITE)
             .setAction(getString(R.string.retry_display), v -> {
                 errorSnackbar.dismiss();
-                startFlashing(port, nvsConfig);
+                startFlashing(nvsConfig);
             });
         View snackbarView = errorSnackbar.getView();
         TextView text = snackbarView.findViewById(com.google.android.material.R.id.snackbar_text);

@@ -15,4 +15,3 @@ dependencyResolutionManagement {
 }
 rootProject.name = "KV4P HT"
 include ':app'
-include ':usbSerialForAndroid'

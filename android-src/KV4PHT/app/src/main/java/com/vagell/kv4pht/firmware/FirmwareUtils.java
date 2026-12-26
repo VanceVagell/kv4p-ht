@@ -13,21 +13,18 @@ import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.IntStream;
 
-import com.hoho.android.usbserial.driver.UsbSerialPort;
 import com.vagell.kv4pht.R;
 
 import org.dkaukov.esp32.chip.FlashRegion;
 import org.dkaukov.esp32.core.EspFlasherApi;
 import org.dkaukov.esp32.core.EspFlasherApi.StartStage;
 import org.dkaukov.esp32.io.ProgressCallback;
-import org.dkaukov.esp32.io.SerialTransport;
 import org.dkaukov.esp32.protocol.EspFlasherProtocol;
 import org.slf4j.LoggerFactory;
 
 import android.annotation.SuppressLint;
 import android.content.Context;
 import android.util.Log;
-import lombok.SneakyThrows;
 import pl.brightinventions.slf4android.LogLevel;
 import pl.brightinventions.slf4android.LoggerConfiguration;
 
@@ -71,18 +68,14 @@ public final class FirmwareUtils {
         void doneFlashing(boolean success);
     }
 
-    public static void flashFirmware(Context ctx, UsbSerialPort usbSerialPort, FirmwareCallback callback) {
-        flashFirmware(ctx, usbSerialPort, null, callback);
-    }
-
-    public static void flashFirmware(Context ctx, UsbSerialPort usbSerialPort, NvsConfig nvsConfig,
+    public static void flashFirmware(Context ctx, UsbFlasherTransport transport, NvsConfig nvsConfig,
                                      FirmwareCallback callback) {
         if (!isFlashing.compareAndSet(false, true)) {
             Log.w(TAG, "Warning: Already flashing.");
             return;
         }
         try {
-            setBaudRate(usbSerialPort, EspFlasherApi.ESP_ROM_BAUD);
+            transport.begin(EspFlasherApi.ESP_ROM_BAUD);
             Log.i(TAG, "Starting radio flash, firmware version: " + PACKAGED_FIRMWARE_VER
                     + ", nvs=" + (nvsConfig != null));
             List<FlashRegion> regions = new ArrayList<>(FIRMWARE_REGIONS);
@@ -97,11 +90,11 @@ public final class FirmwareUtils {
             if (nvsConfig != null) {
                 flashRegions.put(FlashRegion.NVS, readResource(ctx, nvsConfig.getRawResourceId()));
             }
-            StartStage flasher = EspFlasherApi.connect(getSerialTransport(usbSerialPort))
+            StartStage flasher = EspFlasherApi.connect(transport)
                 .withCallBack(getProgressCallback(regions, flashRegions, callback));
             callback.connectedToBootloader();
             EspFlasherApi.StubReadyStage stage = flasher
-                .withBaudRate(EspFlasherApi.ESP_ROM_BAUD_HIGHEST, b -> setBaudRate(usbSerialPort, b))
+                .withBaudRate(EspFlasherApi.ESP_ROM_BAUD_HIGHEST, transport::setBaudRate)
                 .chipDetect()
                 .loadStub()
                 .withCompression(false)
@@ -126,36 +119,6 @@ public final class FirmwareUtils {
 
     public static boolean isFlashing() {
         return isFlashing.get();
-    }
-
-    @SneakyThrows
-    private static void setBaudRate(UsbSerialPort usbSerialPort, int baudRate) {
-        usbSerialPort.setParameters(baudRate, UsbSerialPort.DATABITS_8, UsbSerialPort.STOPBITS_1, UsbSerialPort.PARITY_NONE);
-    }
-
-    private static SerialTransport getSerialTransport(UsbSerialPort usbSerialPort) {
-        return new SerialTransport() {
-            @Override
-            public int read(byte[] buffer, int length) throws IOException {
-                if (Thread.currentThread().isInterrupted()) {
-                    Log.w(TAG, "Read operation interrupted, terminating.");
-                    throw new IOException("Read operation interrupted");
-                }
-                return usbSerialPort.read(buffer, length, 100);
-            }
-            @Override
-            public void write(byte[] buffer, int length) throws IOException {
-                if (Thread.currentThread().isInterrupted()) {
-                    Log.w(TAG, "Write operation interrupted, terminating.");
-                    throw new IOException("Write operation interrupted");
-                }
-                usbSerialPort.write(buffer, length, 0);
-            }
-            @Override
-            public void setControlLines(boolean dtr, boolean rts) throws IOException {
-                usbSerialPort.setDTRandRTS(dtr, rts);
-            }
-        };
     }
 
     private static ProgressCallback getProgressCallback(List<FlashRegion> regions,
