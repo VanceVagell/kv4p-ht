@@ -21,6 +21,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 const char RADIO_MODULE_NOT_FOUND = 'x';
 const char RADIO_MODULE_FOUND = 'f';
+const char RADIO_MODULE_UNKNOWN = 'u';
 
 char radioModuleStatus = RADIO_MODULE_NOT_FOUND;
 boolean rssiOn = true;

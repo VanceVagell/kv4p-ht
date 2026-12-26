@@ -27,3 +27,13 @@ Flash:
 ```
 esptool.py  write_flash 0x9000 board-config.bin
 ```
+
+## Android Write NVS catalog
+
+`hw-config-catalog.json` contains the PCB choices and their hardware configuration templates.
+Android fetches it from the upstream repository over HTTPS when Write NVS is opened. If the
+request fails or the catalog is invalid, Android uses its bundled copy at
+`android-src/KV4PHT/app/src/main/res/raw/hw_config_catalog.json`. Keep those two catalog
+copies in sync when changing a board configuration.
+The `${rfModuleType:vhf,uhf}` value is filled from the band selected in Android before sending
+the configuration to the firmware.

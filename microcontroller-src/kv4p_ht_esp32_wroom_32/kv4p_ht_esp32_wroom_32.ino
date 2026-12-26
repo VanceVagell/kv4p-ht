@@ -97,15 +97,18 @@ bool ax25OverrideChannelPrepared = false;
 uint32_t ax25OverrideChannelReadyAt = 0;
 
 float moduleMinRadioFreq() {
-  return hw.rfModuleType == RF_SA818_UHF ? 400.0f : 134.0f;
+  return hw.rfModuleType == RF_SA818_UHF ? 400.0f :
+    hw.rfModuleType == RF_SA818_VHF ? 134.0f : 0.0f;
 }
 
 float moduleMaxRadioFreq() {
-  return hw.rfModuleType == RF_SA818_UHF ? 480.0f : 174.0f;
+  return hw.rfModuleType == RF_SA818_UHF ? 480.0f :
+    hw.rfModuleType == RF_SA818_VHF ? 174.0f : 0.0f;
 }
 
 float moduleDefaultRadioFreq() {
-  return hw.rfModuleType == RF_SA818_UHF ? 435.0f : 144.0f;
+  return hw.rfModuleType == RF_SA818_UHF ? 435.0f :
+    hw.rfModuleType == RF_SA818_VHF ? 144.0f : 0.0f;
 }
 
 float clampModuleRadioFreq(float freq) {
@@ -295,20 +298,23 @@ void setMode(Mode newMode) {
 
 void setup() {
   boardSetup();
-  // Configure radio control pins before powering up the module.
-  pinMode(hw.pins.pinPtt, OUTPUT);
-  digitalWrite(hw.pins.pinPtt, HIGH);
-  pinMode(hw.pins.pinSq, INPUT);
-  if (hw.features.hasHL) {
-    pinMode(hw.pins.pinHl, OUTPUT);
-    digitalWrite(hw.pins.pinHl, LOW);
+  uint32_t radioPdRaisedAt = 0;
+  if (!hwConfigMissingAtBoot) {
+    // Configure radio control pins before powering up the module.
+    pinMode(hw.pins.pinPtt, OUTPUT);
+    digitalWrite(hw.pins.pinPtt, HIGH);
+    pinMode(hw.pins.pinSq, INPUT);
+    if (hw.features.hasHL) {
+      pinMode(hw.pins.pinHl, OUTPUT);
+      digitalWrite(hw.pins.pinHl, LOW);
+    }
+    pinMode(hw.pins.pinPd, OUTPUT);
+    digitalWrite(hw.pins.pinPd, HIGH);
+    radioPdRaisedAt = millis();
+    nvsRadioParamsSetup();
+    softSquelchEffect.setDeadbandLevel(desiredState.squelch);
+    appliedState.memoryId = desiredState.memoryId;
   }
-  pinMode(hw.pins.pinPd, OUTPUT);
-  digitalWrite(hw.pins.pinPd, HIGH);
-  const uint32_t radioPdRaisedAt = millis();
-  nvsRadioParamsSetup();
-  softSquelchEffect.setDeadbandLevel(desiredState.squelch);
-  appliedState.memoryId = desiredState.memoryId;
   // Communication with Android via USB cable
   Serial.setRxBufferSize(USB_BUFFER_SIZE);
   Serial.setTxBufferSize(USB_BUFFER_SIZE);
@@ -321,6 +327,14 @@ void setup() {
   Serial.println("Use `logcat` or a kv4p decoder to view readable logs.");
   Serial.println("More info: https://github.com/VanceVagell/kv4p-ht/blob/main/microcontroller-src/kv4p_ht_esp32_wroom_32/readme.md");
   Serial.println("==============================");
+  if (hwConfigMissingAtBoot) {
+    Serial.println();
+    Serial.println("********** RADIO SETUP REQUIRED **********");
+    Serial.println("ERROR: NVS hardware config is missing or invalid.");
+    Serial.println("RADIO DISABLED. Use Write NVS in the Android app.");
+    Serial.println("******************************************");
+    Serial.println();
+  }
   formatDeviceName(deviceName, sizeof(deviceName), hw.rfModuleType);
   bluetoothStarted = SerialBT.begin(deviceName);
   if (bluetoothStarted) {
@@ -340,6 +354,13 @@ void setup() {
   // Configure watch dog timer (WDT), which will reset the system if it gets stuck somehow.
   esp_task_wdt_init(10, true);  // Reboot if locked up for a bit
   esp_task_wdt_add(NULL);       // Add the current task to WDT watch
+  if (hwConfigMissingAtBoot) {
+    missingNvsLedSetup();
+    radioModuleStatus = RADIO_MODULE_UNKNOWN;
+    sendHello(protocolUsbSession, FIRMWARE_VER, radioModuleStatus, hw.rfModuleType, 0.0f, 0.0f,
+              getFirmwareFeatures(), currentDeviceState(protocolUsbSession.flags), deviceName);
+    return;
+  }
   buttonsSetup();
   // Communication with DRA818V radio module via GPIO pins
   Serial2.begin(9600, SERIAL_8N1, hw.pins.pinRfModuleRxd, hw.pins.pinRfModuleTxd);
@@ -387,11 +408,11 @@ void initRadio(bool isHigh) {
   }
   radioModuleStatus = RADIO_MODULE_NOT_FOUND;
   RadioModule::InitSettings settings = {
-    hw.volume, 
-    desiredState.bw, 
-    desiredState.freq_tx, 
+    hw.volume,
+    desiredState.bw,
+    desiredState.freq_tx,
     desiredState.freq_rx,
-    desiredState.ctcss_tx, 
+    desiredState.ctcss_tx,
     hw.pins.pinPd,
   };
   if (radio.initialize(hw.rfModuleType, settings, [] { esp_task_wdt_reset(); })) {
@@ -466,6 +487,18 @@ void radioLoop() {
 }
 
 void handleCommands(ProtocolSession &session, RcvCommand command, uint8_t *params, size_t param_len) {
+  if (command == COMMAND_HOST_HW_CONFIG) {
+    if (param_len == sizeof(HardwareConfigPayload)) {
+      HardwareConfigPayload config;
+      memcpy(&config, params, sizeof(config));
+      if (validHardwareConfig(config)) saveHardwareConfig(config);
+    }
+    ESP.restart();
+    return;
+  }
+  if (hwConfigMissingAtBoot) {
+    return;
+  }
   switch (command) {
     case COMMAND_HOST_TX_AUDIO:
       if (mode == MODE_TX && !freeDv2400bEnabled()) {
@@ -756,6 +789,16 @@ void squelchLoop() {
 }
 
 void loop() {
+  if (hwConfigMissingAtBoot) {
+    protocolLoop();
+    usbHostLoop();
+    bluetoothLoop();
+    bleKissLoop();
+    missingNvsLedLoop();
+    esp_task_wdt_reset();
+    delay(1);
+    return;
+  }
   radioLoop();
   squelchLoop();
   debugLoop();

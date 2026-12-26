@@ -87,7 +87,6 @@ import com.vagell.kv4pht.data.AppDatabase;
 import com.vagell.kv4pht.data.PhysicalButtonSetting;
 import com.vagell.kv4pht.data.RoomAprsRepository;
 import com.vagell.kv4pht.firmware.FirmwareUtils;
-import com.vagell.kv4pht.firmware.NvsConfig;
 import com.vagell.kv4pht.firmware.UsbFlasherTransport;
 import com.vagell.kv4pht.javAX25.ax25.Packet;
 import com.vagell.kv4pht.radio.Protocol.KissParser;
@@ -110,6 +109,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
@@ -117,6 +117,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 
 /**
  * Background service that manages the connection to the ESP32 (to control the radio), and
@@ -229,6 +230,10 @@ public class RadioAudioService extends Service {
     // === USB / Serial ===
     private UsbManager usbManager;
     private final AtomicReference<RadioTransport> activeTransport = new AtomicReference<>();
+    private RadioTransport pendingFirmwareFlashTransport;
+    private String pendingFirmwareFlashTarget;
+    private RadioTransport preparedFirmwareFlashTransport;
+    private String preparedFirmwareFlashTarget;
     private String pendingUsbPermissionDeviceId;
     private String usbPermissionDeniedDeviceId;
     @Getter
@@ -563,6 +568,10 @@ public class RadioAudioService extends Service {
 
         RadioMode previousMode = this.mode;
         this.mode = mode;
+        if (mode != RadioMode.FLASHING) {
+            preparedFirmwareFlashTransport = null;
+            preparedFirmwareFlashTarget = null;
+        }
         if (previousMode != mode) {
             syncFirmwareAudioStateForMode(mode);
             if (mode == RadioMode.TX) {
@@ -2009,6 +2018,10 @@ public class RadioAudioService extends Service {
     }
 
     private void closePortAndReset() {
+        pendingFirmwareFlashTransport = null;
+        pendingFirmwareFlashTarget = null;
+        preparedFirmwareFlashTransport = null;
+        preparedFirmwareFlashTarget = null;
         waitingForHello = false;
         cancelHelloTimeout();
         abandonAudioFocus();
@@ -2729,6 +2742,14 @@ public class RadioAudioService extends Service {
         }
 
         handleHello(helloPayload);
+        if (version.isHasNvsStatus() && version.isNvsMissing()) {
+            getHostToEsp32().setFlowControlWindow(version.getWindowSize());
+            handleInitialDeviceState(helloPayload.getDeviceState());
+            markRadioTransportReady();
+            setMode(RadioMode.UNKNOWN);
+            updateNvsStatus(version);
+            return;
+        }
         if (Protocol.RadioStatus.RADIO_STATUS_NOT_FOUND.equals(version.getRadioModuleStatus())) {
             Log.w(TAG, handshakeLog(handshakeId, "radio module not found"));
             setMode(RadioMode.BAD_FIRMWARE);
@@ -3138,10 +3159,108 @@ public class RadioAudioService extends Service {
     }
 
     public boolean canFlashFirmware() {
-        RadioTransport transport = activeTransport.get();
+        return canFlashFirmware(activeTransport.get());
+    }
+
+    private boolean canFlashFirmware(RadioTransport transport) {
         return transport != null
             && transport.isReady()
             && transport.supportsFirmwareFlashing();
+    }
+
+    public String captureFirmwareFlashTarget() {
+        RadioTransport transport = activeTransport.get();
+        if (mode == RadioMode.FLASHING || !canFlashFirmware(transport)) return null;
+        pendingFirmwareFlashTransport = transport;
+        pendingFirmwareFlashTarget = UUID.randomUUID().toString();
+        return pendingFirmwareFlashTarget;
+    }
+
+    public void prepareFirmwareFlashing(String target, Consumer<String> onPrepared) {
+        handler.post(() -> {
+            RadioTransport transport = activeTransport.get();
+            boolean sameToken = target != null && target.equals(pendingFirmwareFlashTarget);
+            RadioTransport expectedTransport = pendingFirmwareFlashTransport;
+            if (sameToken) {
+                pendingFirmwareFlashTransport = null;
+                pendingFirmwareFlashTarget = null;
+            }
+            boolean sameRadio = sameToken && mode != RadioMode.FLASHING
+                    && transport == expectedTransport
+                    && canFlashFirmware(transport);
+            if (!sameRadio) {
+                onPrepared.accept(null);
+                return;
+            }
+            setScanning(false);
+            endPtt();
+            setMode(RadioMode.FLASHING);
+            if (activeTransport.get() != transport || mode != RadioMode.FLASHING) {
+                onPrepared.accept(null);
+                return;
+            }
+            preparedFirmwareFlashTransport = transport;
+            preparedFirmwareFlashTarget = target;
+            onPrepared.accept(target);
+        });
+    }
+
+    public Future<?> flashFirmware(String target, boolean eraseFlash,
+                                   FirmwareUtils.FirmwareCallback callback) {
+        RadioTransport transport = preparedFirmwareFlashTransport;
+        if (target == null || !target.equals(preparedFirmwareFlashTarget)
+                || transport != activeTransport.get() || mode != RadioMode.FLASHING
+                || !(transport instanceof UsbSerialRadioTransport)
+                || (firmwareTask != null && !firmwareTask.isDone())) {
+            return null;
+        }
+        UsbFlasherTransport flash = ((UsbSerialRadioTransport) transport).getFlasherTransport();
+        firmwareTask = firmwareExecutor.submit(
+                () -> FirmwareUtils.flashFirmware(this, flash, eraseFlash, callback));
+        return firmwareTask;
+    }
+
+    public static final class HardwareConfigTarget {
+        private final RadioTransport transport;
+
+        private HardwareConfigTarget(RadioTransport transport) {
+            this.transport = transport;
+        }
+    }
+
+    public HardwareConfigTarget getHardwareConfigTarget() {
+        RadioTransport transport = activeTransport.get();
+        return canWriteNvsConfig(transport) ? new HardwareConfigTarget(transport) : null;
+    }
+
+    public void sendHardwareConfig(Protocol.HardwareConfig config, HardwareConfigTarget target,
+                                   Consumer<Boolean> onSent) {
+        if (config == null) throw new IllegalArgumentException("Hardware config is required");
+        if (onSent == null) throw new IllegalArgumentException("Send callback is required");
+        handler.post(() -> {
+            RadioTransport transport = activeTransport.get();
+            boolean sent = target != null && transport == target.transport && canWriteNvsConfig(transport);
+            if (sent) {
+                try {
+                    setScanning(false);
+                    endPtt();
+                    hostToEsp32.sendHardwareConfig(config);
+                } catch (RuntimeException error) {
+                    Log.e(TAG, "Could not send hardware configuration", error);
+                    sent = false;
+                }
+            }
+            onSent.accept(sent);
+        });
+    }
+
+    public boolean canWriteNvsConfig() {
+        return canWriteNvsConfig(activeTransport.get());
+    }
+
+    private boolean canWriteNvsConfig(RadioTransport transport) {
+        return transport != null && transport.isReady() && hostToEsp32 != null
+                && firmwareStatus(transport.getDeviceId()) == FirmwareStatus.OK;
     }
 
     public FirmwareStatus getFirmwareStatus() {
@@ -3157,21 +3276,6 @@ public class RadioAudioService extends Service {
             return NvsStatus.UNKNOWN;
         }
         return nvsStatusByDevice.getOrDefault(transport.getDeviceId(), NvsStatus.UNKNOWN);
-    }
-
-    public boolean shouldFlashNvsConfig() {
-        return getFirmwareStatus() != FirmwareStatus.OK || getNvsStatus() != NvsStatus.OK;
-    }
-
-    public Future<?> flashFirmware(NvsConfig config, FirmwareUtils.FirmwareCallback callback) {
-        RadioTransport transport = activeTransport.get();
-        if (mode != RadioMode.FLASHING || !(transport instanceof UsbSerialRadioTransport)
-                || (firmwareTask != null && !firmwareTask.isDone())) {
-            return null;
-        }
-        UsbFlasherTransport flash = ((UsbSerialRadioTransport) transport).getFlasherTransport();
-        firmwareTask = firmwareExecutor.submit(() -> FirmwareUtils.flashFirmware(this, flash, config, callback));
-        return firmwareTask;
     }
 
     /**

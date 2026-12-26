@@ -24,6 +24,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 enum RfModuleType : uint8_t {
   RF_SA818_VHF = 0,
   RF_SA818_UHF = 1,
+  RF_MODULE_UNKNOWN = 0xFF,
 };
 
 // Firmware audio hardware stays at 48 kHz. Audio frames on USB are 16 kHz 4-bit ADPCM.
@@ -41,9 +42,8 @@ static constexpr uint32_t TX_AUDIO_TIMEOUT_MS =
   (uint32_t)TX_AUDIO_TIMEOUT_FRAMES * AUDIO_FRAME_SAMPLES_WIRE * 1000 / AUDIO_WIRE_SAMPLE_RATE;
 
 // Device names are shared by USB, Bluetooth Classic, and BLE. The longest
-// generated name is "kv4p-vhf-XXXXXX" (16 characters), and BLE scan response
-// data can carry at most 29 characters, so 24 leaves room without breaking
-// advertising.
+// generated name is "kv4p-unknown-XXXXXX" (19 characters), and BLE scan
+// response data can carry at most 29 characters, so 24 leaves room.
 static constexpr size_t KV4P_DEVICE_NAME_MAX_LEN = 24;
 
 inline uint32_t bluetoothDeviceId() {
@@ -53,7 +53,8 @@ inline uint32_t bluetoothDeviceId() {
 
 inline void formatDeviceName(char *out, size_t outSize, RfModuleType rfModuleType) {
   snprintf(out, outSize, "kv4p-%s-%06X",
-           rfModuleType == RF_SA818_UHF ? "uhf" : "vhf",
+           rfModuleType == RF_SA818_UHF ? "uhf" :
+           rfModuleType == RF_SA818_VHF ? "vhf" : "unknown",
            bluetoothDeviceId());
 }
 
@@ -83,27 +84,6 @@ static constexpr size_t AX25_MAX_KISS_DATA_LEN =
 // I2S audio sampling stuff
 #define I2S_ADC_UNIT    ADC_UNIT_1
 #define I2S_ADC_CHANNEL ADC1_CHANNEL_6
-
-// Connections to radio module
-#define DEFAULT_PIN_RF_RXD    16
-#define DEFAULT_PIN_RF_TXD    17
-#define DEFAULT_PIN_AUDIO_OUT 25  // This constant not used, just here for reference. GPIO 25 is implied by use of I2S_DAC_CHANNEL_RIGHT_EN.
-#define DEFAULT_PIN_AUDIO_IN  34  // If this is changed, you may need to manually edit adc1_config_channel_atten() below too.
-#define DEFAULT_PIN_PTT       18  // Keys up the radio module
-#define DEFAULT_PIN_PD        19
-#define DEFAULT_PIN_SQ        32  //
-#define DEFAULT_PIN_PHYS_PTT1 5   // Optional physical button 1.
-#define DEFAULT_PIN_PHYS_PTT2 33  // Optional physical button 2; reported separately.
-#define DEFAULT_PIN_LED        2  // Built in LED
-#define DEFAULT_PIN_PIXELS    13  // NeoPixel data pin
-#define DEFAULT_PIN_HL        -1  // High/Low pin for the radio module. -1 means not used.
-#define DEFAULT_VOLUME         8  // Default SA8x8 module audio volume
-
-#define DEFAULT_ADC_BIAS_VOLTAGE     1.75
-#define DEFAULT_ADC_ATTENUATION      ADC_ATTEN_DB_12
-#define DEFAULT_RF_MODULE_TYPE       RF_SA818_VHF
-#define DEFAULT_VOLUME               8
-#define DEFAULT_STOPPED_COLOR        {0, 32, 0}
 
 // Mode of the app, which is essentially a state machine
 enum Mode {
@@ -163,26 +143,18 @@ struct [[gnu::packed]] HWConfig {
 
 HWConfig hw = {
   .pins = {
-    .pinSq = DEFAULT_PIN_SQ,
-    .pinRfModuleRxd = DEFAULT_PIN_RF_RXD,
-    .pinRfModuleTxd = DEFAULT_PIN_RF_TXD,
-    .pinAudioOut = DEFAULT_PIN_AUDIO_OUT,
-    .pinAudioIn = DEFAULT_PIN_AUDIO_IN,
-    .pinPtt = DEFAULT_PIN_PTT,
-    .pinPd = DEFAULT_PIN_PD,
-    .pinPttPhys1 = DEFAULT_PIN_PHYS_PTT1,
-    .pinPttPhys2 = DEFAULT_PIN_PHYS_PTT2,
-    .pinLed = DEFAULT_PIN_LED,
-    .pinPixels = DEFAULT_PIN_PIXELS,
-    .pinHl = DEFAULT_PIN_HL,
+    .pinSq = -1,
+    .pinRfModuleRxd = -1,
+    .pinRfModuleTxd = -1,
+    .pinAudioOut = -1,
+    .pinAudioIn = -1,
+    .pinPtt = -1,
+    .pinPd = -1,
+    .pinPttPhys1 = -1,
+    .pinPttPhys2 = -1,
+    .pinLed = -1,
+    .pinPixels = -1,
+    .pinHl = -1,
   },
-  .features = {
-    .hasHL = (DEFAULT_PIN_HL != -1),
-    .hasPhysPTT = (DEFAULT_PIN_PHYS_PTT1 != -1 || DEFAULT_PIN_PHYS_PTT2 != -1)
-  },
-  .adcBias = DEFAULT_ADC_BIAS_VOLTAGE,
-  .adcAttenuation = DEFAULT_ADC_ATTENUATION,
-  .volume = DEFAULT_VOLUME,
-  .stoppedColor = DEFAULT_STOPPED_COLOR,
-  .rfModuleType = DEFAULT_RF_MODULE_TYPE
+  .rfModuleType = RF_MODULE_UNKNOWN
 };

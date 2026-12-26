@@ -1,23 +1,28 @@
 <?xml version="1.0" encoding="utf-8"?>
 <menu xmlns:android="http://schemas.android.com/apk/res/android">
-    <group android:id="@+id/more_group_radio">
+    <group android:id="@+id/more_group_primary">
+        <item android:id="@+id/settings"
+            android:title="@string/settings" />
+
+        <item android:id="@+id/connect_radio"
+            android:title="@string/connect_radio" />
+    </group>
+
+    <group android:id="@+id/more_group_activity">
         <item android:id="@+id/import_from_repeaterbook"
             android:title="@string/find_repeaters_menu_item" />
+    </group>
 
+    <group android:id="@+id/more_group_radio_setup">
         <item android:id="@+id/flash_firmware"
             android:title="@string/flash_firmware_menu_item" android:enabled="false" />
 
-        <item android:id="@+id/settings"
-            android:title="@string/settings" />
+        <item android:id="@+id/write_nvs"
+            android:title="@string/write_nvs_menu_item" android:enabled="false" />
     </group>
 
-    <group android:id="@+id/more_group_community">
+    <group android:id="@+id/more_group_help">
         <item android:id="@+id/community_help"
             android:title="@string/community_help_menu_item" />
-    </group>
-
-    <group android:id="@+id/more_group_connection">
-        <item android:id="@+id/connect_radio"
-            android:title="@string/connect_radio" />
     </group>
 </menu>

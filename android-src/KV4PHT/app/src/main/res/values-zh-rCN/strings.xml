@@ -179,9 +179,13 @@
     <string name="app_version">应用版本</string>
     <string name="firmware_version">固件版本</string>
     <string name="flash_firmware_title">刷写电台？</string>
-    <string name="flash_firmware_message">这将替换您 kv4p HT 上的固件。</string>
+    <string name="flash_firmware_message">这将替换 kv4p HT 的固件。完整擦除还会删除硬件配置和已保存的电台设置；刷写后需要重新写入 NVS。</string>
+    <string name="flash_firmware_erase_option">刷写前擦除全部闪存</string>
+    <string name="firmware_flashed_after_erase">固件刷写完成。请重新连接并写入 NVS。</string>
+    <string name="erasing_flash_display">正在擦除闪存…</string>
     <string name="flash_firmware_button">刷写</string>
     <string name="firmware_flash_requires_usb">请通过 USB 连接电台以进行刷写</string>
+    <string name="firmware_flash_radio_changed">电台已更换。请选择电台后重试刷写。</string>
     <string name="aprs_message_not_accepted">APRS 消息未被接受发送。</string>
     <string name="physical_button_1">物理按钮 1</string>
     <string name="physical_button_2">物理按钮 2</string>
@@ -191,13 +195,11 @@
     <string name="connect_radio_old_firmware">需要更新</string>
     <string name="connect_radio_old_firmware_message">请通过 USB 将电台连接到手机进行刷写，或在 kv4p.com/firmware.html 上刷写。</string>
 
-    <!-- Firmware and NVS configuration flashing -->
+    <!-- Firmware and NVS configuration -->
     <string name="update_now_action">立即刷写</string>
     <string name="nvs_missing_snackbar">电台配置（NVS）缺失</string>
-    <string name="nvs_setup_action">刷写</string>
-    <string name="nvs_missing_usb_required">请通过 USB 连接电台以刷写其配置（NVS）。</string>
-    <string name="nvs_setup_description_missing">此电台缺少配置（NVS）。请选择 PCB 版本和频段，以便刷写配置和固件。</string>
-    <string name="nvs_setup_description_outdated">此电台的固件不兼容。请选择 PCB 版本和频段，以便刷写配置和固件。</string>
+    <string name="nvs_setup_action">写入 NVS</string>
+    <string name="nvs_missing_usb_required">连接电台以写入其配置（NVS）。</string>
     <string name="pcb_version_label">PCB 版本</string>
     <string name="pcb_version_hint">选择 PCB 版本...</string>
     <string name="pcb_version_v1x">版本 1.x</string>
@@ -207,13 +209,14 @@
     <string name="band_hint">选择 VHF 或 UHF...</string>
     <string name="band_vhf_option">VHF（2 米波段）</string>
     <string name="band_uhf_option">UHF（70 厘米波段）</string>
-     <string name="flash_firmware_and_nvs_button">刷写</string>
-    <string name="flash_firmware_and_nvs_title">立即刷写？</string>
-    <string name="flash_firmware_and_nvs_message">这将替换您 kv4p HT 上的固件和配置。请确保所选的 PCB 版本和频段与您的电台匹配。</string>
-    <string name="flash_firmware_and_nvs_confirm_button">刷写</string>
+    <string name="write_nvs_menu_item">写入 NVS</string>
+    <string name="write_nvs_title">写入电台配置</string>
+    <string name="write_nvs_message">请选择与电台匹配的 PCB 版本和频段。保存后电台将重新启动。</string>
+    <string name="write_nvs_button">写入 NVS</string>
+    <string name="write_nvs_unavailable">连接运行当前固件的电台以写入 NVS。</string>
+    <string name="write_nvs_loading">正在加载电台配置…</string>
+    <string name="write_nvs_failed">无法加载电台配置。</string>
+    <string name="write_nvs_sent">NVS 已发送。</string>
     <string name="flashing_firmware_percent">正在刷写 %1$d%%</string>
-    <string name="updating_radio_percent">正在刷写 %1$d%%</string>
     <string name="firmware_flash_failed">电台更新失败。如果持续失败，请使用 kv4p.com/firmware.html 上的网页刷写工具。</string>
-    <string name="successfully_updated_firmware_and_nvs">固件和电台配置更新成功</string>
-    <string name="flash_firmware_and_nvs_menu_message">这将替换您 kv4p HT 上的固件和配置。接下来您将选择 PCB 版本和频段。</string>
 </resources>

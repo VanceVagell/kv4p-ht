@@ -22,6 +22,11 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 #define NUM_PIXELS 1
 
+// These indicator pins are shared by every supported board and work before NVS is provisioned.
+const uint8_t NVS_MISSING_LED_PIN = 2;
+const uint8_t NVS_MISSING_PIXEL_PIN = 13;
+const uint32_t NVS_MISSING_BLINK_MS = 500;
+
 const RGBColor COLOR_STOPPED = {0, 0, 0};
 const RGBColor COLOR_RX_SQL_CLOSED = {0, 0, 32};
 const RGBColor COLOR_RX_SQL_OPEN = {0, 32, 0};
@@ -107,6 +112,23 @@ void inline ledSetup() {
   pinMode(hw.pins.pinLed, OUTPUT);
   digitalWrite(hw.pins.pinLed, LOW);
   showLEDs();
+}
+
+void inline missingNvsLedSetup() {
+  pinMode(NVS_MISSING_LED_PIN, OUTPUT);
+  digitalWrite(NVS_MISSING_LED_PIN, LOW);
+  neopixelWrite(NVS_MISSING_PIXEL_PIN, 0, 0, 0);
+}
+
+void inline missingNvsLedLoop() {
+  static uint32_t lastToggle = 0;
+  static bool on = false;
+  uint32_t now = millis();
+  if (now - lastToggle < NVS_MISSING_BLINK_MS) return;
+  lastToggle = now;
+  on = !on;
+  digitalWrite(NVS_MISSING_LED_PIN, on ? HIGH : LOW);
+  neopixelWrite(NVS_MISSING_PIXEL_PIN, on ? 64 : 0, 0, 0);
 }
 
 void inline ledLoop() {  

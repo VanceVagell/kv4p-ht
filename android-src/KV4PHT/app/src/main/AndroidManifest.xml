@@ -51,15 +51,9 @@
         </activity>
         <activity
             android:name=".ui.FirmwareActivity"
-            android:exported="true"
+            android:exported="false"
             android:theme="@style/Theme.KV4PHT"
-            android:windowSoftInputMode="stateVisible">
-            <intent-filter>
-                <action android:name="com.vagell.kv4pht.FIRMWARE_ACTION" />
-
-                <category android:name="android.intent.category.DEFAULT" />
-            </intent-filter>
-        </activity>
+            android:windowSoftInputMode="stateVisible" />
         <activity
             android:name=".ui.ConnectRadioActivity"
             android:exported="false"

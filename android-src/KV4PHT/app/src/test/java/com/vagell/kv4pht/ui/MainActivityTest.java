@@ -26,12 +26,16 @@ import static org.junit.Assert.assertTrue;
 import android.Manifest;
 import android.content.Intent;
 import android.net.Uri;
+import android.view.View;
+import android.widget.Spinner;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.view.menu.MenuBuilder;
 import androidx.recyclerview.widget.RecyclerView;
 import com.google.android.material.snackbar.Snackbar;
 import com.vagell.kv4pht.R;
+import com.vagell.kv4pht.firmware.HardwareConfigCatalog;
 import com.vagell.kv4pht.radio.RadioAudioService;
+import com.vagell.kv4pht.radio.Protocol;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.HashSet;
@@ -96,7 +100,117 @@ public class MainActivityTest {
         for (int i = 0; i < menu.size(); i++) {
             groupIds.add(menu.getItem(i).getGroupId());
         }
-        assertEquals(3, groupIds.size());
+        assertEquals(4, groupIds.size());
+        assertEquals(R.id.settings, menu.getItem(0).getItemId());
+        assertEquals(R.id.connect_radio, menu.getItem(1).getItemId());
+        assertEquals(R.id.flash_firmware, menu.getItem(3).getItemId());
+        assertEquals(R.id.write_nvs, menu.getItem(4).getItemId());
+    }
+
+    @Test public void writeNvsDialogRequiresSelectionsAndSendsTheSelectedTemplate() throws Exception {
+        MainActivity activity = Robolectric.buildActivity(MainActivity.class).get();
+        activity.setContentView(R.layout.activity_main);
+        final Protocol.HardwareConfig[] sent = new Protocol.HardwareConfig[1];
+        Field serviceField = MainActivity.class.getDeclaredField("radioAudioService");
+        serviceField.setAccessible(true);
+        serviceField.set(activity, new RadioAudioService() {
+            @Override public boolean canWriteNvsConfig() { return true; }
+            @Override public void sendHardwareConfig(Protocol.HardwareConfig config,
+                    HardwareConfigTarget target, java.util.function.Consumer<Boolean> onSent) {
+                sent[0] = config;
+                onSent.accept(true);
+            }
+        });
+
+        View dialogView = activity.getLayoutInflater().inflate(R.layout.dialog_write_nvs, null);
+        AlertDialog dialog = new AlertDialog.Builder(activity)
+                .setView(dialogView)
+                .setPositiveButton(R.string.write_nvs_button, null)
+                .create();
+        dialog.show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
+        Method populate = MainActivity.class.getDeclaredMethod("populateWriteNvsDialog",
+                AlertDialog.class, View.class, HardwareConfigCatalog.class,
+                RadioAudioService.HardwareConfigTarget.class);
+        populate.setAccessible(true);
+        populate.invoke(activity, dialog, dialogView, HardwareConfigCatalog.loadBundled(activity), null);
+        ShadowLooper.idleMainLooper();
+        assertEquals(View.GONE, dialogView.findViewById(R.id.writeNvsLoading).getVisibility());
+        assertEquals(View.VISIBLE, dialogView.findViewById(R.id.writeNvsSelection).getVisibility());
+        assertFalse(dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled());
+
+        Spinner pcb = dialog.findViewById(R.id.writeNvsPcbVersion);
+        Spinner band = dialog.findViewById(R.id.writeNvsBand);
+        pcb.setSelection(2);
+        band.setSelection(2);
+        ShadowLooper.idleMainLooper();
+        assertTrue(dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled());
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+        ShadowLooper.idleMainLooper();
+        assertNotNull(sent[0]);
+        assertEquals(4, sent[0].getPinSq());
+        assertEquals(6, sent[0].getVolume());
+        assertEquals(1, sent[0].getRfModuleType());
+    }
+
+    @Test public void firmwareVersionSnackbarsOfferTheFlasher() throws Exception {
+        MainActivity activity = Robolectric.buildActivity(MainActivity.class).get();
+        activity.setContentView(R.layout.activity_main);
+        Method show = MainActivity.class.getDeclaredMethod("showVersionSnackbar", int.class);
+        show.setAccessible(true);
+        Field field = MainActivity.class.getDeclaredField("versionSnackbar");
+        field.setAccessible(true);
+
+        for (int version : new int[]{-1, 18}) {
+            show.invoke(activity, version);
+            Snackbar snackbar = (Snackbar) field.get(activity);
+            android.widget.TextView action = snackbar.getView().findViewById(
+                    com.google.android.material.R.id.snackbar_action);
+            assertEquals(activity.getString(R.string.update_now_action), action.getText().toString());
+        }
+    }
+
+    @Test public void flashConfirmationDefaultsToKeepingNvsAndPassesEraseChoice() throws Exception {
+        MainActivity activity = Robolectric.buildActivity(MainActivity.class).get();
+        activity.setContentView(R.layout.activity_main);
+        Field serviceField = MainActivity.class.getDeclaredField("radioAudioService");
+        serviceField.setAccessible(true);
+        serviceField.set(activity, new RadioAudioService() {
+            @Override public String captureFirmwareFlashTarget() { return "original-radio"; }
+            @Override public void prepareFirmwareFlashing(String target,
+                    java.util.function.Consumer<String> onPrepared) {
+                onPrepared.accept(target);
+            }
+        });
+
+        Method show = MainActivity.class.getDeclaredMethod("startFirmwareActivity");
+        show.setAccessible(true);
+        show.invoke(activity);
+        AlertDialog dialog = (AlertDialog) ShadowDialog.getLatestDialog();
+        assertNotNull(dialog);
+        com.google.android.material.checkbox.MaterialCheckBox eraseFlash =
+                dialog.findViewById(R.id.eraseFlashCheckbox);
+        assertNotNull(eraseFlash);
+        assertFalse(eraseFlash.isChecked());
+        eraseFlash.performClick();
+        assertTrue(eraseFlash.isChecked());
+
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+        ShadowLooper.idleMainLooper();
+        org.robolectric.shadows.ShadowActivity.IntentForResult launched =
+                Shadows.shadowOf(activity).getNextStartedActivityForResult();
+        assertNotNull(launched);
+        assertTrue(launched.intent.getBooleanExtra(FirmwareActivity.EXTRA_ERASE_FLASH, false));
+        assertEquals("original-radio", launched.intent.getStringExtra(FirmwareActivity.EXTRA_TARGET));
+        assertEquals(new android.content.ComponentName(activity, FirmwareActivity.class),
+                launched.intent.getComponent());
+    }
+
+    @Test public void firmwareActivityIsNotExported() throws Exception {
+        MainActivity activity = Robolectric.buildActivity(MainActivity.class).get();
+        android.content.pm.ActivityInfo info = activity.getPackageManager().getActivityInfo(
+                new android.content.ComponentName(activity, FirmwareActivity.class), 0);
+        assertFalse(info.exported);
     }
 
     @Test public void communityHelpDialogOpensDiscordInvite() throws Exception {
