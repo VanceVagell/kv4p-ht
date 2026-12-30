@@ -220,7 +220,7 @@ The ESP32 ignores the command during TX or if the payload is nonempty. On accept
 
 In OTA mode the radio stays powered down. The ESP32 advertises the same device name with the [BLEOTA](https://github.com/gb88/BLEOTA/tree/v1.0.7) service UUID `00008018-0000-1000-8000-00805f9b34fb`. Use the [web updater](https://gb88.github.io/BLEOTA/) or a BLEOTA client to send the raw or zlib-compressed application image. KISS framing and flow control are inactive during the transfer.
 
-BLEOTA writes the alternate app partition and reboots after a successful STOP acknowledgment. A reset, power cycle, 120 seconds without a transfer starting, or 30 seconds without transfer progress also returns the device to normal mode. Resume KISS with a fresh `COMMAND_HELLO`.
+BLEOTA writes the alternate app partition and reboots after a successful STOP acknowledgment. A reset, power cycle, 120 seconds without a transfer starting, or 30 seconds without transfer progress also returns the device to normal mode. After reboot, the host reconnects and performs the normal handshake.
 
 ### `COMMAND_HOST_DESIRED_STATE` Parameters
 
