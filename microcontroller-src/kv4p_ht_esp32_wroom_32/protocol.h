@@ -50,6 +50,7 @@ enum RcvCommand {
   COMMAND_HOST_DESIRED_STATE = 0x0D, // [COMMAND_HOST_DESIRED_STATE(HostDesiredState)]
   COMMAND_HOST_TX_DIGITAL = 0x0E, // [COMMAND_HOST_TX_DIGITAL(7-byte Codec2 1300 frame)]
   COMMAND_HOST_TX_AX25 = 0x0F, // [float freqTx, uint8 bw, uint8 ctcssTx, AX.25 bytes]
+  COMMAND_HOST_BOOT_TO_OTA = 0x10, // No payload
 };
 
 // Outgoing commands (ESP32 -> Android)
@@ -85,6 +86,7 @@ REQUIRE_TRIVIALLY_COPYABLE(Version);
 #define FEATURE_HAS_FREEDV_2400B (1 << 3)
 #define FEATURE_HAS_NVS_STATUS (1 << 5)
 #define FEATURE_NVS_MISSING    (1 << 6)
+#define FEATURE_BLE_OTA        (1 << 7)
 
 inline uint8_t nvsStatusFeatureBits(bool nvsMissing) {
   return FEATURE_HAS_NVS_STATUS | (nvsMissing ? FEATURE_NVS_MISSING : 0);
