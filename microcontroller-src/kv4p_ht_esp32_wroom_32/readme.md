@@ -6,6 +6,10 @@ The KV4P-HT protocol defines the communication interface between the microcontro
 
 ## Protocol Changelog
 
+### Unreleased (FW: 19)
+
+* Added `FEATURE_BLE_OTA` and the host-to-ESP32 command `COMMAND_HOST_BOOT_TO_OTA` (`0x10`) for one-shot BLE firmware updates.
+
 ### v2.1.0.1 (FW: 19)
 
 * Firmware disables BLE KISS advertising and rejects new BLE connections once a USB host starts talking. USB takes precedence over BLE; switching back to BLE requires a power cycle (unplug/replug), consistent with the one-active-radio policy. Developer builds can compile with `-DKV4P_ALLOW_BLE_WITH_USB=1` to keep BLE enabled alongside USB (see `microcontroller-src/README.md`).
@@ -118,6 +122,7 @@ Audio command ID `0x07` was used by the historical Opus voice stream. Current fi
 | `0x0D`       | `COMMAND_HOST_DESIRED_STATE` | Desired radio/control state snapshot                     |
 | `0x0E`       | `COMMAND_HOST_TX_DIGITAL` | Receive one 7-byte Codec2 1300 frame for FreeDV 2400B    |
 | `0x0F`       | `COMMAND_HOST_TX_AX25` | Queue an AX.25 job with temporary TX configuration |
+| `0x10`       | `COMMAND_HOST_BOOT_TO_OTA` | Restart in BLE OTA mode (no payload, ignored during TX) |
 
 `COMMAND_HOST_TX_AX25` payload is packed as `float freqTx`, `uint8 bw`, `uint8 ctcssTx`, then
 the AX.25 bytes. Before CSMA, firmware temporarily tunes both RX and TX to the target frequency,
@@ -182,6 +187,7 @@ typedef struct version Version;
 #define FEATURE_HAS_FREEDV_2400B (1 << 3)
 #define FEATURE_HAS_NVS_STATUS (1 << 5)
 #define FEATURE_NVS_MISSING    (1 << 6)
+#define FEATURE_BLE_OTA        (1 << 7)
 
 struct hello {
   Version     version;
@@ -199,6 +205,22 @@ The total Hello payload is 44 to 67 bytes: 43 fixed bytes, one name-length byte,
 Firmware sends `COMMAND_HELLO` after boot-time radio initialization. The payload starts with the fixed `Version` and `DeviceState` fields shown above, followed by the device name. Android validates the version/status fields, adopts `minRadioFreq`/`maxRadioFreq` as the module's usable RX range, seeds its initial radio-module state from the appended `DeviceState`, and uses the name to label the radio. Android also uses `FEATURE_NVS_MISSING` to prompt for a combined NVS and firmware flash when the radio booted without an explicit hardware configuration.
 
 The device name is the same string on USB, Bluetooth Classic, and BLE, and includes the RF band, for example `kv4p-vhf-A1B2C3` or `kv4p-uhf-A1B2C3`. The suffix is the stable 24-bit chip ID. Android uses the name to correlate a USB connection with a previously paired Bluetooth radio so both transports show the same label. Names are limited to 24 UTF-8 bytes so the full name still fits in a BLE scan response.
+
+### `COMMAND_HOST_BOOT_TO_OTA` (experimental)
+
+Check for `FEATURE_BLE_OTA` (`0x80`) in the `COMMAND_HELLO` feature byte before sending this command. Earlier firmware builds also report version 19 but lack OTA support.
+
+Send this complete KISS vendor frame on the active transport, with no payload:
+
+```text
+C0 06 4B 56 34 50 01 10 C0
+```
+
+The ESP32 ignores the command during TX or if the payload is nonempty. On acceptance it restarts immediately, before sending a `COMMAND_WINDOW_UPDATE`. The current KISS session ends.
+
+In OTA mode the radio stays powered down. The ESP32 advertises the same device name with the [BLEOTA](https://github.com/gb88/BLEOTA/tree/v1.0.7) service UUID `00008018-0000-1000-8000-00805f9b34fb`. Use the [web updater](https://gb88.github.io/BLEOTA/) or a BLEOTA client to send the raw or zlib-compressed application image. KISS framing and flow control are inactive during the transfer.
+
+BLEOTA writes the alternate app partition and reboots after a successful STOP acknowledgment. A reset, power cycle, 120 seconds without a transfer starting, or 30 seconds without transfer progress also returns the device to normal mode. Resume KISS with a fresh `COMMAND_HELLO`.
 
 ### `COMMAND_HOST_DESIRED_STATE` Parameters
 
