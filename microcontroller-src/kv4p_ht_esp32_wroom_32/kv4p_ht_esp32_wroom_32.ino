@@ -34,6 +34,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #include "utils.h"
 #include "board.h"
 #include "NvsRadioParams.h"
+#include "ota.h"
 
 const uint16_t FIRMWARE_VER = 19;
 
@@ -53,7 +54,7 @@ const uint16_t BLE_KISS_WINDOW_SIZE = 4096;
 
 using Kv4pBleKissStream = BluedroidBleKissGattStream<4096, 512, 32>;
 
-char deviceName[KV4P_DEVICE_NAME_MAX_LEN + 1] = "kv4p";
+RTC_NOINIT_ATTR char deviceName[KV4P_DEVICE_NAME_MAX_LEN + 1];
 
 Kv4pBleKissStream::Config bleKissConfig() {
   Kv4pBleKissStream::Config cfg;
@@ -121,6 +122,7 @@ uint8_t getFirmwareFeatures() {
     | (hw.features.hasPhysPTT ? FEATURE_HAS_PHY_PTT : 0)
     | FEATURE_HAS_ESP32_AFSK
     | FEATURE_HAS_FREEDV_2400B
+    | FEATURE_BLE_OTA
     | nvsStatusFeatureBits(hwConfigMissingAtBoot);
 }
 
@@ -294,6 +296,7 @@ void setMode(Mode newMode) {
 }
 
 void setup() {
+  enterOtaIfRequested(deviceName);
   boardSetup();
   // Configure radio control pins before powering up the module.
   pinMode(hw.pins.pinPtt, OUTPUT);
@@ -467,6 +470,11 @@ void radioLoop() {
 
 void handleCommands(ProtocolSession &session, RcvCommand command, uint8_t *params, size_t param_len) {
   switch (command) {
+    case COMMAND_HOST_BOOT_TO_OTA:
+      if (mode != MODE_TX && param_len == 0) {
+        restartForOta();
+      }
+      break;
     case COMMAND_HOST_TX_AUDIO:
       if (mode == MODE_TX && !freeDv2400bEnabled()) {
         processTxAudio(params, param_len);
