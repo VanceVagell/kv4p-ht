@@ -256,4 +256,7 @@
     <string name="firmware_flash_failed">Failed to update radio. If it keeps failing, use the web flasher at kv4p.com/firmware.html.</string>
     <string name="successfully_updated_firmware_and_nvs">Successfully updated firmware and radio configuration</string>
     <string name="flash_firmware_and_nvs_menu_message">This will replace the firmware and configuration on your kv4p HT. You\'ll choose your PCB version and band next.</string>
+    <string name="delete_group_menu_item">Delete this group</string>
+    <string name="delete_group_title">Delete \"%1$s\"?</string>
+    <string name="delete_group_message"><b>You can\'t undo this action.</b> This will also delete all memories stored in this group.</string>
 </resources>

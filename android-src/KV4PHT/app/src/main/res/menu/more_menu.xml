@@ -4,6 +4,9 @@
         <item android:id="@+id/import_from_repeaterbook"
             android:title="@string/find_repeaters_menu_item" />
 
+        <item android:id="@+id/delete_group"
+            android:title="@string/delete_group_menu_item" android:enabled="false" />
+
         <item android:id="@+id/flash_firmware"
             android:title="@string/flash_firmware_menu_item" android:enabled="false" />
 
