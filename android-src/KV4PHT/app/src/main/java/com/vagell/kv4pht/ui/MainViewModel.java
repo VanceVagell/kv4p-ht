@@ -88,6 +88,13 @@ public class MainViewModel extends AndroidViewModel {
         });
     }
 
+    public void deleteGroupAsync(String group, Runnable callback) {
+        databaseExecutor.execute(() -> {
+            getAppDb().channelMemoryDao().deleteByGroup(group);
+            callback.run();
+        });
+    }
+
     public boolean isLoaded() {
         return loaded.get();
     }

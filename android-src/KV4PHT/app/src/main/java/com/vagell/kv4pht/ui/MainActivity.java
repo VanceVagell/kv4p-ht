@@ -1928,6 +1928,8 @@ public class MainActivity extends AppCompatActivity {
                                 // Do nothing.
                             })
                             .show();
+                } else if (item.getItemId() == R.id.delete_group) {
+                    showDeleteGroupDialog(selectedMemoryGroup);
                 } else if (item.getItemId() == R.id.settings) {
                     startSettingsActivity();
                 } else if (item.getItemId() == R.id.community_help) {
@@ -1941,6 +1943,7 @@ public class MainActivity extends AppCompatActivity {
         boolean showRadioOptions = radioAudioService != null && radioAudioService.isRadioConnected();
         moreMenu.getMenu().findItem(R.id.flash_firmware).setEnabled(canFlashFirmware());
         moreMenu.getMenu().findItem(R.id.import_from_repeaterbook).setEnabled(showRadioOptions);
+        moreMenu.getMenu().findItem(R.id.delete_group).setEnabled(selectedMemoryGroup != null);
         String activeRadioLabel = radioAudioService != null
                 ? radioAudioService.getActiveRadioLabel() : null;
         if (activeRadioLabel != null && !activeRadioLabel.isEmpty()) {
@@ -1950,6 +1953,51 @@ public class MainActivity extends AppCompatActivity {
             ((MenuBuilder) moreMenu.getMenu()).setGroupDividerEnabled(true);
         }
         moreMenu.show();
+    }
+
+    private void showDeleteGroupDialog(String groupName) {
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(getString(R.string.delete_group_title, groupName))
+                .setMessage(R.string.delete_group_message)
+                .setPositiveButton(R.string.delete, (d, i) -> deleteGroup(groupName))
+                .setNegativeButton(R.string.cancel_display, (d, i) -> {
+                    // Do nothing.
+                })
+                .show();
+    }
+
+    /**
+     * Deletes every memory in the given group (which removes the group itself), then shows all memories.
+     */
+    private void deleteGroup(String groupName) {
+        List<ChannelMemory> memoriesBeforeDelete = viewModel.getChannelMemories().getValue();
+        viewModel.deleteGroupAsync(groupName, () -> viewModel.loadDataAsync(() -> runOnUiThread(() -> {
+            ChannelMemory activeMemory = findMemoryById(viewModel.getChannelMemories().getValue(), activeMemoryId);
+            viewModel.highlightMemory(activeMemory); // Reloading the memories cleared the highlight
+            selectMemoryGroup(getString(R.string.all_memories));
+
+            ChannelMemory deletedMemory = findMemoryById(memoriesBeforeDelete, activeMemoryId);
+            if (activeMemory == null && deletedMemory != null && radioAudioService != null) {
+                if (radioAudioService.getMode() == RadioMode.SCAN) {
+                    radioAudioService.setScanning(false);
+                    setScanningUi(false);
+                }
+                radioAudioService.tuneToFreq(deletedMemory.frequency); // Stay on the same freq as the now-deleted memory
+            }
+        })));
+    }
+
+    @Nullable
+    private static ChannelMemory findMemoryById(@Nullable List<ChannelMemory> memories, int memoryId) {
+        if (memories == null) {
+            return null;
+        }
+        for (ChannelMemory memory : memories) {
+            if (memory.memoryId == memoryId) {
+                return memory;
+            }
+        }
+        return null;
     }
 
     private void showCommunityHelpDialog() {
